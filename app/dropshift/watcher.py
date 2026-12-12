@@ -9,6 +9,9 @@ in progress, and the menu stays invisible until then.
 
 A key already held when the button went down is not a trigger: Ctrl held from
 the start is Explorer's copy-drag, and that is left alone.
+
+Nor is a key pressed while a game has the mouse or the screen (win32.game_in_front): firing while
+crouching is the button held and Ctrl pressed too, and the menu came up over the game.
 """
 
 from __future__ import annotations
@@ -83,8 +86,9 @@ class DragWatcher(QObject):
                 self.moved.emit(pos)
                 if escape and not self._escape_held:
                     self.escaped.emit()
-                for vk, down in keys.items():
-                    if down and not self._held.get(vk):
+                pressed = [vk for vk, down in keys.items() if down and not self._held.get(vk)]
+                if pressed and not win32.game_in_front():
+                    for vk in pressed:
                         self.triggered.emit(self._modes[vk])
 
         self._held = keys

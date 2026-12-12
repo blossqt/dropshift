@@ -68,6 +68,111 @@ def nudge_cursor() -> None:
         user32.SetCursorPos(point.x, point.y)
 
 
+# ---------------------------------------------------------------- a game in front
+
+# Holding the button down and pressing Ctrl, Shift or Alt is also how games are played: fire while
+# crouching (VALORANT, Aim Lab). The menu that came up over the game, and the cursor it nudged, cost
+# the user fights (2026-12-12). A file drag needs a visible, free cursor and a window to drag from
+# that is not a full-screen game, so with a game in front no key opens the menu.
+
+class _CursorInfo(ctypes.Structure):
+    _fields_ = [('cbSize', wintypes.DWORD), ('flags', wintypes.DWORD), ('hCursor', wintypes.HANDLE),
+                ('ptScreenPos', wintypes.POINT)]
+
+
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', wintypes.RECT), ('rcWork', wintypes.RECT),
+                ('dwFlags', wintypes.DWORD)]
+
+
+user32.GetCursorInfo.argtypes = [ctypes.POINTER(_CursorInfo)]
+user32.GetCursorInfo.restype = wintypes.BOOL
+user32.GetClipCursor.argtypes = [ctypes.POINTER(wintypes.RECT)]
+user32.GetClipCursor.restype = wintypes.BOOL
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.IsZoomed.argtypes = [wintypes.HWND]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+user32.MonitorFromWindow.restype = wintypes.HANDLE
+user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MonitorInfo)]
+user32.GetMonitorInfoW.restype = wintypes.BOOL
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+CURSOR_SHOWING = 0x1
+CURSOR_SUPPRESSED = 0x2         # touch or pen in use: no cursor drawn, but a drag is still possible
+GWL_STYLE = -16
+WS_CAPTION = 0x00C00000
+SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 76, 77, 78, 79
+MONITOR_DEFAULTTONEAREST = 2
+FULL_SLACK = 2      # px a full-screen window may fall short of an edge (VALORANT unfocused is 1920x1079)
+# The desktop and Windows' own Start, Search and taskbar: never a game, however big.
+NOT_GAMES = {'Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'Windows.UI.Core.CoreWindow',
+             'XamlExplorerHostIslandWindow', 'ShellUXFrameWindowClass'}
+
+
+def covers_display(style: int, zoomed: bool, rect, whole, work) -> bool:
+    """Whether a window (its style, maximised or not, its rect) fills its display (whole, and its work
+    area; each left, top, right, bottom) as a game or a full-screen video does. From Dockline."""
+    if style & WS_CAPTION == WS_CAPTION:
+        return False                    # a title bar: an ordinary window
+    if zoomed and tuple(work) == tuple(whole):
+        return False                    # maximised with nothing keeping screen space: an ordinary window
+    s = FULL_SLACK
+    return rect[0] <= whole[0] + s and rect[1] <= whole[1] + s and rect[2] >= whole[2] - s \
+        and rect[3] >= whole[3] - s
+
+
+def clip_is_tight(clip, screen) -> bool:
+    """Whether the cursor is held inside less than the whole desktop (each left, top, right, bottom):
+    a game keeping it in its window."""
+    s = FULL_SLACK
+    return clip[0] > screen[0] + s or clip[1] > screen[1] + s or clip[2] < screen[2] - s \
+        or clip[3] < screen[3] - s
+
+
+def _box(r) -> tuple[int, int, int, int]:
+    return r.left, r.top, r.right, r.bottom
+
+
+def game_in_front() -> str:
+    """Why no drag of files can be under way, because a game has the mouse or the screen -
+    'hidden cursor', 'cursor held' or 'full screen' - or '' if one can be. On any display."""
+    info = _CursorInfo()
+    info.cbSize = ctypes.sizeof(info)
+    if user32.GetCursorInfo(ctypes.byref(info)) and not info.flags & (CURSOR_SHOWING | CURSOR_SUPPRESSED):
+        return 'hidden cursor'
+    clip = wintypes.RECT()
+    if user32.GetClipCursor(ctypes.byref(clip)):
+        x, y = user32.GetSystemMetrics(SM_XVIRTUALSCREEN), user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+        screen = (x, y, x + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                  y + user32.GetSystemMetrics(SM_CYVIRTUALSCREEN))
+        if clip_is_tight(_box(clip), screen):
+            return 'cursor held'
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return ''
+    name = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, name, 256)
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if name.value in NOT_GAMES or pid.value == os.getpid():
+        return ''
+    monitor = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+    display = _MonitorInfo()
+    display.cbSize = ctypes.sizeof(display)
+    rect = wintypes.RECT()
+    if not monitor or not user32.GetMonitorInfoW(monitor, ctypes.byref(display)) \
+            or not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return ''
+    if covers_display(user32.GetWindowLongPtrW(hwnd, GWL_STYLE), bool(user32.IsZoomed(hwnd)), _box(rect),
+                      _box(display.rcMonitor), _box(display.rcWork)):
+        return 'full screen'
+    return ''
+
+
 def run_hidden(args: list, **kwargs) -> subprocess.CompletedProcess:
     """Run a command-line tool without a console window flashing up."""
     kwargs.setdefault('creationflags', CREATE_NO_WINDOW)
