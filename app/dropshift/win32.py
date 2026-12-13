@@ -6,7 +6,6 @@ import ctypes
 import os
 import shutil
 import subprocess
-import sys
 import winreg
 from ctypes import wintypes
 from pathlib import Path
@@ -252,36 +251,34 @@ def open_terminal(folder: Path) -> None:
 
 # --------------------------------------------------------------------------- start with Windows
 
-_RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
-_RUN_NAME = 'Dropshift'
-
-
-def launch_command() -> str:
-    if getattr(sys, 'frozen', False):
-        return f'"{sys.executable}"'
-    pythonw = Path(sys.executable).with_name('pythonw.exe')
-    main = Path(__file__).resolve().parents[1] / 'main.py'
-    return f'"{pythonw}" "{main}"'
+# Through suitestart: a sign-in task, which Windows starts at once, not the Run key's slow queue.
+_ARGS = ()
 
 
 def starts_with_windows() -> bool:
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as key:
-            winreg.QueryValueEx(key, _RUN_NAME)
-            return True
-    except OSError:
-        return False
+    from . import suitestart
+    return suitestart.is_on('Dropshift')
 
 
 def set_start_with_windows(enabled: bool) -> None:
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as key:
-        if enabled:
-            winreg.SetValueEx(key, _RUN_NAME, 0, winreg.REG_SZ, launch_command())
-        else:
-            try:
-                winreg.DeleteValue(key, _RUN_NAME)
-            except FileNotFoundError:
-                pass
+    from . import suitestart
+    suitestart.set_on('Dropshift', enabled, _ARGS)
+
+
+def refresh_start_with_windows() -> None:
+    """At each start, on a thread of its own: an old Run entry of this copy (or of a copy that is gone)
+    becomes a sign-in task, pointing here."""
+    import threading
+
+    from . import suitestart
+
+    def refresh():
+        try:
+            suitestart.refresh('Dropshift', _ARGS)
+        except Exception:  # noqa: BLE001 - the entry it was still starts it
+            import traceback
+            traceback.print_exc()
+    threading.Thread(target=refresh, name='dropshift-sign-in', daemon=True).start()
 
 
 def com_class_registered(prog_id: str) -> bool:
