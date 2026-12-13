@@ -400,5 +400,6 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     controller = Controller()  # noqa: F841 - lives as long as the app
+    win32.refresh_start_with_windows()          # an old Run entry becomes a sign-in task (its own thread)
     app.styleHints().colorSchemeChanged.connect(lambda *_: icons.clear_cache())
     return theme.leave(app.exec())   # Windows' text readers crashed in Python's own exit (0.1.27)
