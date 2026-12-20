@@ -34,9 +34,11 @@ class WatcherTests(unittest.TestCase):
             self.reads.append(vk)
             return vk in self.down
         self.game = ''
+        self.untouched = 0.0
         patches = [mock.patch.object(win32, 'key_down', key_down),
                    mock.patch.object(win32, 'game_in_front', lambda: self.game),
                    mock.patch.object(win32, 'primary_button', lambda: 0x01),
+                   mock.patch.object(win32, 'idle_seconds', lambda: self.untouched),
                    mock.patch.object(watcher.QCursor, 'pos', lambda: self.pos)]
         for patch in patches:
             patch.start()
@@ -51,6 +53,28 @@ class WatcherTests(unittest.TestCase):
         for _ in range(10):
             self.watch._poll()
         self.assertEqual(self.reads, [0x01] * 10)
+
+    def test_it_looks_less_often_while_nothing_is_touched(self):
+        # Each poll woke the laptop several times (2026-12-20): nothing touched for a while, the
+        # button is looked at every REST_INTERVAL, and every IDLE_INTERVAL again from the first touch.
+        self.watch._timer.start(watcher.IDLE_INTERVAL)
+        self.untouched = watcher.REST_AFTER - 0.5
+        self.watch._poll()
+        self.assertEqual(self.watch._timer.interval(), watcher.IDLE_INTERVAL, 'just used: as quick as ever')
+        self.untouched = watcher.REST_AFTER + 0.5
+        self.watch._poll()
+        self.assertEqual(self.watch._timer.interval(), watcher.REST_INTERVAL)
+        self.untouched = 0.0
+        self.watch._poll()
+        self.assertEqual(self.watch._timer.interval(), watcher.IDLE_INTERVAL, 'touched: quick again')
+        self.untouched = watcher.REST_AFTER + 5
+        self.down = {0x01}                      # a button down is a drag to watch, however long since the last input
+        self.watch._poll()
+        self.assertEqual(self.watch._timer.interval(), watcher.DRAG_INTERVAL)
+        self.down.clear()
+        self.watch._poll()
+        self.assertEqual(self.watch._timer.interval(), watcher.IDLE_INTERVAL, 'released: as for any idle poll')
+        self.watch._timer.stop()
 
     def test_a_key_held_from_the_start_is_no_trigger_but_one_pressed_mid_drag_is(self):
         shift, ctrl = win32.TRIGGER_KEYS['shift'], win32.TRIGGER_KEYS['ctrl']

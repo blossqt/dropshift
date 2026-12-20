@@ -44,6 +44,24 @@ def key_down(vk: int) -> bool:
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
+class _LastInput(ctypes.Structure):
+    _fields_ = [('size', wintypes.UINT), ('time', wintypes.DWORD)]
+
+
+user32.GetLastInputInfo.argtypes = [ctypes.POINTER(_LastInput)]
+_kernel32 = ctypes.WinDLL('kernel32')
+_kernel32.GetTickCount.restype = wintypes.DWORD
+
+
+def idle_seconds() -> float:
+    """Seconds since the last key or mouse input anywhere (0 when Windows won't say)."""
+    info = _LastInput()
+    info.size = ctypes.sizeof(info)
+    if not user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0.0
+    return ((_kernel32.GetTickCount() - info.time) & 0xFFFFFFFF) / 1000
+
+
 def primary_button() -> int:
     # GetAsyncKeyState reads the physical buttons, so a left-handed mouse with
     # its buttons swapped drags with what Windows calls the right one.

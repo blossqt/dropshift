@@ -23,6 +23,12 @@ from . import win32
 
 IDLE_INTERVAL = 40      # ms between polls while no button is held
 DRAG_INTERVAL = 12      # ... and while one is
+# Nothing touched for REST_AFTER s: nothing can be dragged until something is, so the button is looked
+# at every REST_INTERVAL ms, and every IDLE_INTERVAL again from the first touch. Each poll woke the
+# laptop about 5 times, and a quiet Dropshift 150 times a second: 170 of the main thread's wake-ups
+# a second against 18 with no watcher, on the test laptop (2026-12-20).
+REST_INTERVAL = 100
+REST_AFTER = 2.0        # s
 
 
 class DragWatcher(QObject):
@@ -61,11 +67,18 @@ class DragWatcher(QObject):
     def dragging(self) -> bool:
         return self._dragging
 
+    def _pace(self) -> None:
+        """How soon the button is looked at again: see REST_INTERVAL."""
+        want = REST_INTERVAL if win32.idle_seconds() >= REST_AFTER else IDLE_INTERVAL
+        if self._timer.interval() != want:
+            self._timer.setInterval(want)
+
     def _poll(self) -> None:
         button = win32.key_down(win32.primary_button())
         if not button and not self._down:
             # Idle, 25 times a second: the button is all that matters until it goes down - the keys
             # held then are read as it does (a key already held is no trigger), so not each time.
+            self._pace()
             return
         keys = {vk: win32.key_down(vk) for vk in self._modes}
         escape = win32.key_down(win32.VK_ESCAPE)
