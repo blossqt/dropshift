@@ -76,10 +76,19 @@ class FlowerTests(unittest.TestCase):
         self.assertNotEqual(with_flower, without)
         card = self.menu._card
         size = self.menu._picture.deviceIndependentSize()
-        middle = self.menu._spot.center() - card.center()
-        self.assertAlmostEqual(middle.x(), FLOWER_NUDGE[0], delta=1)
-        self.assertAlmostEqual(middle.y(), FLOWER_NUDGE[1], delta=1)
+        drawn = ukon.drawings('menu')
+        for at, start, centre, nudge in ((drawn.middle[0], self.menu._spot.x(), card.center().x(), FLOWER_NUDGE[0]),
+                                         (drawn.middle[1], self.menu._spot.y(), card.center().y(), FLOWER_NUDGE[1])):
+            self.assertAlmostEqual(start + at * size.width() / drawn.width - centre, nudge, delta=1)
         self.assertGreater(size.width(), card.width() - 10)
+
+    def test_its_stalk_reaches_the_foot_of_every_menu(self):
+        for mode in ('convert', 'tools', 'actions'):
+            with self.subTest(mode):
+                self.show(mode)
+                self.menu.grab()
+                self.assertGreaterEqual(self.menu._spot.bottom(), self.menu._card.bottom())
+                self.menu.dismiss()
 
     def test_sways_while_shown_and_stops_when_hidden(self):
         self.show()
