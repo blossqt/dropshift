@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import time
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -159,6 +160,7 @@ class DropMenu(QWidget):
         self._picture: QImage | None = None         # the frame shown, dimmed, and which it was
         self._picture_key = None
         self._spot = QRectF()                       # where it was last painted
+        self._bare = False                          # its drawings can't be read: the menu does without
         self._sway = QTimer(self)
         self._sway.timeout.connect(self._tick)
         self._opening = 0       # counts openings, so a stale timer can't close a newer menu
@@ -404,8 +406,11 @@ class DropMenu(QWidget):
             p.setPen(c.border)
             p.setBrush(c.card)
             p.drawRoundedRect(self._card.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
-        if self._known:             # not while it only waits for a drag, all but invisible
-            self._paint_flower(p)
+        if self._known and not self._bare:      # not while it only waits for a drag, all but invisible
+            try:
+                self._paint_flower(p)
+            except Exception:  # noqa: BLE001 - only a flower: the choices must show without it
+                self._do_without()
 
         self._paint_header(p, c)
         for item in self._items:
@@ -520,8 +525,17 @@ class DropMenu(QWidget):
 
     def prepare(self) -> None:
         """Reads the flower and unpacks its first picture ahead, so the first drag isn't held up."""
-        from PIL import Image, ImageDraw, ImageFilter  # noqa: F401 - for the mask
-        ukon.image('menu', 'loop', self._at, theme.is_dark(), self.devicePixelRatioF(), FLOWER_CELL)
+        try:
+            from PIL import Image, ImageDraw, ImageFilter  # noqa: F401 - for the mask
+            ukon.image('menu', 'loop', self._at, theme.is_dark(), self.devicePixelRatioF(), FLOWER_CELL)
+        except Exception:  # noqa: BLE001 - only a flower
+            self._do_without()
+
+    def _do_without(self) -> None:
+        """No flower in this menu from now on; why, once, in the log."""
+        traceback.print_exc()
+        self._bare = True
+        self._sway.stop()
 
     def _find_words(self) -> tuple:
         """Where small text lies over the flower, from the layout."""
@@ -588,14 +602,14 @@ class DropMenu(QWidget):
 
     def _move(self) -> None:
         """The flower sways only while it can be seen; on battery or with animations off it holds still."""
-        if self.isVisible() and self._known and theme.motion_on() and not ukon.on_battery():
+        if self.isVisible() and self._known and not self._bare and theme.motion_on() and not ukon.on_battery():
             if not self._sway.isActive():
                 self._sway.start(SWAY_MS)
         else:
             self._sway.stop()
 
     def _tick(self) -> None:
-        if ukon.on_battery():
+        if ukon.on_battery() or not theme.motion_on():
             self._sway.stop()
             return
         self._at = (self._at + 1) % ukon.drawings('menu').clips['loop'][1]

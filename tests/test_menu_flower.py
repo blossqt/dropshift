@@ -131,6 +131,24 @@ class FlowerTests(unittest.TestCase):
         self.motion = False
         self.show()
         self.assertFalse(self.menu._sway.isActive())
+        self.motion = True
+        self.menu._move()
+        self.assertTrue(self.menu._sway.isActive())
+        self.motion = False                         # turned off while it shows
+        self.menu._tick()
+        self.assertFalse(self.menu._sway.isActive())
+
+    def test_without_its_drawings_the_choices_still_show(self):
+        with mock.patch.object(ukon, 'image', side_effect=OSError('gone')), \
+                mock.patch('traceback.print_exc') as printed, \
+                mock.patch.object(self.menu, '_paint_footer', wraps=self.menu._paint_footer) as footer:
+            self.menu.prepare()
+            self.show()
+            self.menu.grab()
+            self.menu.grab()
+        footer.assert_called()
+        printed.assert_called_once()
+        self.assertFalse(self.menu._sway.isActive())
 
     def test_small_text_is_dimmed_in_both_themes(self):
         for dark in (True, False):

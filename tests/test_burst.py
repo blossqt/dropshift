@@ -136,8 +136,9 @@ class WiringTests(unittest.TestCase):
 
     def test_the_job_does_not_wait_and_petals_follow(self):
         it = self.controller(None)
-        it._dropped('op', ['a'])
-        self.assertEqual(self.done, [('op', ['a'])])
+        op = mock.Mock(gui_thread=False)
+        it._dropped(op, ['a'])
+        self.assertEqual(self.done, [(op, ['a'])])
         it.petals.throw.assert_not_called()
         QTest.qWait(30)
         it.petals.throw.assert_called_once()
@@ -145,10 +146,18 @@ class WiringTests(unittest.TestCase):
     def test_petals_that_fail_leave_the_job_be(self):
         it = self.controller(RuntimeError('no petals'))
         with mock.patch('traceback.print_exc') as printed:
-            it._dropped('op', ['a'])
+            op = mock.Mock(gui_thread=False)
+            it._dropped(op, ['a'])
             QTest.qWait(30)
-        self.assertEqual(self.done, [('op', ['a'])])
+        self.assertEqual(self.done, [(op, ['a'])])
         printed.assert_called_once()
+
+    def test_no_petals_over_work_that_holds_the_event_loop(self):
+        it = self.controller(None)
+        it._dropped(mock.Mock(gui_thread=True), ['a'])
+        QTest.qWait(30)
+        self.assertEqual(len(self.done), 1)
+        it.petals.throw.assert_not_called()
 
 
 if __name__ == '__main__':

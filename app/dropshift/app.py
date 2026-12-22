@@ -23,7 +23,7 @@ from .jobs import Job, JobRunner
 from .menu import DropMenu
 from .settings import Settings
 from .suitetray import SuiteTray
-from .ui import icons, theme
+from .ui import icons, theme, ukon
 from .ui.burst import PetalBurst
 from .ui.dialogs import SettingsDialog, WelcomeDialog
 from .ui.floater import FloatShelf
@@ -86,7 +86,8 @@ class Controller(QObject):
         # Petals where it was let go: asked for first, as a choice that opens a dialog only returns once
         # that is closed, and thrown from the event loop, so that the job does not wait for them.
         spot = QCursor.pos()
-        QTimer.singleShot(0, self, lambda: self._throw_petals(spot))
+        if not op.gui_thread:       # that work holds the event loop, and the petals would hang in the air
+            QTimer.singleShot(0, self, lambda: self._throw_petals(spot))
         self.perform(op, paths)
 
     def _throw_petals(self, spot) -> None:
@@ -375,6 +376,8 @@ def self_test(argv: list[str]) -> int:
     icons.render_app_icon(32)
     DropMenu({'convert': 'shift', 'tools': 'ctrl', 'actions': 'alt'})
     assert catalog.OPS
+    for art in ('menu', 'progress', 'petals'):          # the blossom's drawings came along
+        ukon.drawings(art).image(next(iter(ukon.drawings(art).clips)), 0, True)
     # The video editor's player: no decodable formats means its plugin didn't load.
     from PySide6.QtMultimedia import QMediaFormat
     if not QMediaFormat().supportedFileFormats(QMediaFormat.Decode):

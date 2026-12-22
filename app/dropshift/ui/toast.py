@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
@@ -53,6 +54,7 @@ class Toast(QWidget):
         self._picture_key = None
         self._bloom = QTimer(self)
         self._bloom.timeout.connect(self._tick)
+        self._bare = False          # its drawings can't be read: the pop-up does without
 
     @property
     def _card(self) -> QRectF:
@@ -115,7 +117,7 @@ class Toast(QWidget):
 
     def _wake(self) -> None:
         """Runs the timer only if there is something to move and someone to see it."""
-        if self._bloom.isActive() or self._hidden or self.depth or not theme.motion_on():
+        if self._bare or self._bloom.isActive() or self._hidden or self.depth or not theme.motion_on():
             return
         if self._clip == 'open':
             if self._at < self._wanted or self._done:
@@ -135,6 +137,10 @@ class Toast(QWidget):
     def _tick(self) -> None:
         if self.depth:              # folded away: painting it in front again wakes it
             self._bloom.stop()
+            return
+        if not theme.motion_on():   # turned off meanwhile
+            self._follow()
+            self.update()
             return
         shown = (self._clip, int(self._at + 0.5))
         if self._clip == 'open':
@@ -239,7 +245,13 @@ class Toast(QWidget):
             return
 
         self._wake()                    # it may just have come to the front again
-        self._paint_flower(p, card)
+        if not self._bare:
+            try:
+                self._paint_flower(p, card)
+            except Exception:  # noqa: BLE001 - only a flower: what the job says must show without it
+                traceback.print_exc()
+                self._bare = True
+                self._bloom.stop()
         left, width = card.left() + TEXT_LEFT, card.width() - TEXT_LEFT - 40
         p.setFont(theme.font(9.5, QFont.DemiBold))
         p.setPen(c.error if self.error else c.text)

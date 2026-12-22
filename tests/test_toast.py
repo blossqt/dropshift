@@ -56,6 +56,19 @@ class ToastTests(unittest.TestCase):
         self.assertFalse(self.toast._bloom.isActive())
         self.assertEqual(self.frame(), ('open', 0))
 
+    def test_without_its_drawings_the_words_still_show(self):
+        self.toast._picture_key = None
+        self.toast._bare = False
+        with mock.patch.object(ukon, 'picture', side_effect=OSError('gone')), \
+                mock.patch('traceback.print_exc') as printed, \
+                mock.patch.object(theme, 'draw_line', wraps=theme.draw_line) as words:
+            self.toast.set_progress(0.5)
+            self.toast.grab()
+            self.toast.grab()
+        self.assertGreaterEqual(words.call_count, 4)
+        printed.assert_called_once()
+        self.assertFalse(self.toast._bloom.isActive())
+
     def test_opening_follows_progress_and_never_goes_back(self):
         self.toast.set_progress(0.5)
         self.assertEqual(self.frame(), ('open', 0), 'not at once')
