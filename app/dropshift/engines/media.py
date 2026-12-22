@@ -6,9 +6,13 @@ turning an MKV of H.264 into an MP4 takes seconds and loses nothing.
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import subprocess
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -461,21 +465,69 @@ def edit_media(job: Job, src: Path, edit: MediaEdit) -> None:
     job.add(out)
 
 
-def _picture(args: list, timeout: int = 60) -> bytes:
+def _picture(args: list, timeout: float = 60) -> bytes:
+    """The first frame FFmpeg makes of args, as a PNG; b'' if it makes none, or takes too long."""
     if not locate.ffmpeg():
         return b''
-    result = win32.run_hidden([locate.ffmpeg(), '-hide_banner', '-loglevel', 'error', '-nostdin', *args,
-                               '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'],
-                              capture_output=True, timeout=timeout)
+    try:
+        result = win32.run_hidden([locate.ffmpeg(), '-hide_banner', '-loglevel', 'error', '-nostdin', *args,
+                                   '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'],
+                                  capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return b''      # run() has stopped FFmpeg by now
     return result.stdout if result.returncode == 0 else b''
 
 
-def filmstrip(src: Path, count: int = 12, height: int = 54) -> bytes:
-    """A row of evenly spaced frames as one PNG, for the editor's timeline."""
-    length = duration(probe(src))
-    if not length:
+def filmstrip(src: Path, count: int = 12, height: int = 54, stop: threading.Event | None = None,
+              timeout: float = 60) -> bytes:
+    """A row of evenly spaced frames as one PNG, for the editor's timeline.
+
+    Each frame is sought for, so only the few frames from the keyframe before it are decoded, not the
+    whole file. timeout is for the strip as a whole; setting stop abandons it.
+    """
+    info = probe(src)
+    length = duration(info)
+    if not length or not _streams(info, 'video'):
         return b''
-    return _picture(['-i', src, '-vf', f'fps={count}/{length:.3f},scale=-2:{height},tile={count}x1'])
+    deadline = time.monotonic() + timeout
+
+    def frame(at: float) -> bytes:
+        left = deadline - time.monotonic()
+        if left <= 0 or (stop and stop.is_set()):
+            return b''
+        # 0:V is a moving picture, never an embedded cover.
+        return _picture([*(['-ss', f'{at:.3f}'] if at else []), '-i', src, '-map', '0:V:0',
+                         '-vf', f'scale=-2:{height},format=rgba'], left)
+
+    # The middle of each slot's share of the timeline; a few at a time.
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        frames = list(pool.map(frame, [(i + 0.5) * length / count for i in range(count)]))
+    if not frames[0]:
+        frames[0] = frame(0)    # a clip so short that the first seek is already past its only frame
+    if stop and stop.is_set():
+        return b''
+    return _side_by_side(frames)
+
+
+def _side_by_side(frames: list[bytes]) -> bytes:
+    """PNGs in one row. Every one keeps its place: an empty one (past the last frame, say) shows the
+    frame before it, or at the start, the first there is."""
+    last = next((f for f in frames if f), b'')
+    if not last:
+        return b''
+    from PIL import Image
+    row = None
+    for i, data in enumerate(frames):
+        last = data or last
+        with Image.open(io.BytesIO(last)) as picture:
+            if row is None:
+                width, height = picture.size
+                row = Image.new('RGBA', (width * len(frames), height))
+            # A stream can change size part of the way through; the places don't.
+            row.paste(picture.convert('RGBA').resize((width, height)), (i * width, 0))
+    out = io.BytesIO()
+    row.save(out, 'PNG')
+    return out.getvalue()
 
 
 def waveform(src: Path, width: int = 1600, height: int = 240, color: str = '#ee9fb5') -> bytes:

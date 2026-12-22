@@ -10,6 +10,7 @@ anyway, since they take a while.
 from __future__ import annotations
 
 import csv
+import io
 import json
 import os
 import sys
@@ -650,6 +651,51 @@ class MediaEditing(Base):
                 self.assertAlmostEqual(float(info['format']['duration']), 1.0, delta=0.1)
         _, loud = self.export('mp3', target='m4a', normalize=True)
         self.assertEqual(int(loud['streams'][0]['sample_rate']), 22050)   # back at its own rate
+
+    def strip(self, data: bytes) -> list[Image.Image]:
+        with Image.open(io.BytesIO(data)) as row:
+            self.assertEqual((row.width % 12, row.height), (0, 54))
+            wide = row.width // 12
+            return [row.convert('RGB').crop((i * wide, 0, (i + 1) * wide, 54)) for i in range(12)]
+
+    def test_filmstrip_is_twelve_frames_in_order(self):
+        from dropshift.engines import media
+        # Red for the first half, blue for the second, turned as a phone's video is.
+        flat, turned = self.folder / 'halves.mp4', self.folder / 'turned.mp4'
+        ffmpeg('-f', 'lavfi', '-i', 'color=red:s=320x240:d=3:r=10', '-f', 'lavfi', '-i', 'color=blue:s=320x240:d=3:r=10',
+               '-filter_complex', 'concat=n=2:v=1:a=0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', flat)
+        ffmpeg('-display_rotation', '90', '-i', flat, '-c', 'copy', turned)
+        for path, wide in ((flat, 72), (turned, 40)):
+            with self.subTest(path.name):
+                frames = self.strip(media.filmstrip(path))
+                self.assertEqual(frames[0].width, wide)
+                reds = [f.getpixel((wide // 2, 27))[0] > 128 for f in frames]
+                self.assertEqual(reds, [True] * 6 + [False] * 6)
+
+    def test_filmstrip_keeps_its_places_when_frames_run_out(self):
+        from dropshift.engines import media
+        for name, rate, seconds in (('one frame', 1, 1), ('five frames', 5, 1)):
+            with self.subTest(name):
+                short = self.folder / f'{name}.mp4'
+                ffmpeg('-f', 'lavfi', '-i', f'testsrc=s=320x240:r={rate}:d={seconds}', '-c:v', 'libx264',
+                       '-pix_fmt', 'yuv420p', short)
+                self.assertEqual(len(self.strip(media.filmstrip(short))), 12)
+        red, blue = io.BytesIO(), io.BytesIO()
+        Image.new('RGB', (10, 54), 'red').save(red, 'PNG')
+        Image.new('RGB', (10, 54), 'blue').save(blue, 'PNG')
+        row = media._side_by_side([b'', red.getvalue(), b'', blue.getvalue(), b''])
+        with Image.open(io.BytesIO(row)) as picture:
+            self.assertEqual([picture.getpixel((i * 10 + 5, 5))[0] for i in range(5)], [255, 255, 255, 0, 0])
+        self.assertEqual(media._side_by_side([b''] * 12), b'')
+
+    def test_filmstrip_gives_up_quietly(self):
+        import threading
+        from dropshift.engines import media
+        stopped = threading.Event()
+        stopped.set()
+        self.assertEqual(media.filmstrip(self.s['mp4'], stop=stopped), b'')
+        self.assertEqual(media.filmstrip(self.s['wav']), b'')       # no picture
+        self.assertEqual(media._picture(['-i', self.s['mp4']], timeout=0.001), b'')
 
     def test_sound_from_a_video_and_fades_on_pictures(self):
         _, sound = self.export(target='mp3', end=1.0)

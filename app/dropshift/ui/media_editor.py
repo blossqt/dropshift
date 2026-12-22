@@ -629,6 +629,7 @@ class MediaEditor(QWidget):
         self._loaded = _Loaded(self)
         self._loaded.strip.connect(self._got_strip)
         self._loaded.cover.connect(self._got_cover)
+        self._gone = threading.Event()      # set on closing: no more frames are wanted
         threading.Thread(target=self._load_pictures, daemon=True).start()
 
         self._player.setSource(QUrl.fromLocalFile(str(path)))
@@ -796,7 +797,7 @@ class MediaEditor(QWidget):
 
     def _load_pictures(self) -> None:
         if self.has_video:
-            strip = media.filmstrip(self.path)
+            strip = media.filmstrip(self.path, stop=self._gone)
             cover = b''
         else:
             strip = media.waveform(self.path, 1600, 160)
@@ -903,6 +904,7 @@ class MediaEditor(QWidget):
         return f'MediaEditor audio{" loaded" if loaded else ""}{" wave" if self._sound.wave else ""}'
 
     def closeEvent(self, event):
+        self._gone.set()
         self._player.stop()
         self._player.setSource(QUrl())     # let go of the file, so it can be moved or deleted
         self.closed.emit(self)
