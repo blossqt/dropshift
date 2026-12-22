@@ -1,0 +1,3 @@
+# What build/leakcheck.py lets by, one a line. This file is public: ask the owner before adding to it,
+# and never put a private word here.
+sha256:7175522df739c35dacf0ed66f066ae6233988d8d07cee70e730f2fe45b3e88e0  # app/dropshift/ui/backdrop.jpg: the glass backdrop
