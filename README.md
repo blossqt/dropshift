@@ -31,6 +31,7 @@ saved next to the original as `name.jpg`, `name (compressed).png` and so on,
 never over an existing file. A card in the corner shows progress, then
 **Show in folder**. Hover over a menu's tabs to switch between them mid-drag;
 Esc, or dragging well away from the menu, closes it.
+Behind its choices an Ukon cherry blossom sways, in fine pixel art (still on battery or with animations off).
 
 The keys, and where results go, can be changed from the tray icon's
 **Settings**. A drop is always taken as a copy: Explorer reads Shift as

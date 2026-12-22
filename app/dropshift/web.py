@@ -309,11 +309,14 @@ def forget(paths: list[Path]) -> None:
 def after_download(run: Callable) -> Callable:
     """An operation's work, done once its web files are on disk."""
     def work(job):
-        stand_ins = list(job.files)
-        try:
+        stand_ins, say = list(job.files), job.on_progress
+        try:                    # half of the bar each, rather than all of it twice
+            job.on_progress = lambda fraction: say(fraction / 2)
             fetch_all(job)
+            job.on_progress = lambda fraction: say(0.5 + fraction / 2)
             run(job)
         finally:
+            job.on_progress = say
             forget(stand_ins)
     return work
 
