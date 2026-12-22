@@ -6,6 +6,9 @@ which ones, and so what to offer - and only then does it fade in. A drag that
 turns out not to carry files (text being selected, a window being moved)
 never shows it at all.
 
+Behind its contents lies the suite's Ukon cherry blossom (ui/ukon.py), dimmed under the small text
+and swaying while the menu shows.
+
 Every drop is accepted as a copy. Explorer treats Shift as "move" mid-drag,
 and a drop reported as a move would make it delete the original.
 """
@@ -18,12 +21,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import QWidget
 
 from . import catalog, web, win32
 from .catalog import KIND_TITLES, MODE_TITLES, MODES, Op
-from .ui import icons, theme
+from .ui import icons, theme, ukon
 
 SHADOW = 0 if theme.glass_on() else 18       # on glass, Windows draws the shadow
 CARD_W = 360
@@ -44,6 +47,13 @@ PROBE_OPACITY = 0.02    # see-through but still a drop target
 PROBE_TIMEOUT = 450     # ms to wait for Windows to hand over a drag
 FAR_AWAY = 110          # px beyond the card at which the menu gives up
 RELEASE_GRACE = 300     # ms after the button comes up before closing anyway
+
+FLOWER_CELL = 1.5       # px: a pixel of the flower's art
+FLOWER_NUDGE = (2, 4)   # px right of and below the card's middle
+SWAY_MS = 100           # between its frames (10 fps)
+# How much of the flower is left: of all of it, and under small text; in a dark menu, a light one
+DIM = {True: (0.86, 0.34), False: (0.8, 0.45)}
+TEXT_W = 210            # px dimmed for the header's words and the footer's, more if they run longer
 
 DEV = os.environ.get('DROPSHIFT_DEV') == '1'
 
@@ -141,8 +151,16 @@ class DropMenu(QWidget):
         self._hover: _Item | None = None
         self._anchor = QPoint()
         self._card = QRectF()
-        self._backdrop: QPixmap | None = None
-        self._backdrop_key = None
+        self._header = ('', '', 'files')            # title, subtitle, glyph
+        self._words: tuple = ()                     # where the small text is: (x, y, w, h) in the card
+        self._at = 0                                # the flower's frame
+        self._mask: QImage | None = None            # how much of the flower is left where
+        self._mask_key = None
+        self._picture: QImage | None = None         # the frame shown, dimmed, and which it was
+        self._picture_key = None
+        self._spot = QRectF()                       # where it was last painted
+        self._sway = QTimer(self)
+        self._sway.timeout.connect(self._tick)
         self._opening = 0       # counts openings, so a stale timer can't close a newer menu
 
         self._fade = QVariantAnimation(self)
@@ -256,6 +274,9 @@ class DropMenu(QWidget):
         self.resize(CARD_W + 2 * SHADOW, round(y + SHADOW))
         if self.isVisible():
             self._keep_on_screen(top_left)
+        self._header = describe(self._paths) if self._paths else ('', '', 'files')
+        self._words = self._find_words()
+        self._move()
         self.update()
 
     def _empty_text(self) -> str:
@@ -364,28 +385,12 @@ class DropMenu(QWidget):
 
     # ------------------------------------------------------------------ painting
 
-    def _paint_backdrop(self, p: QPainter) -> None:
-        """The windows' blossom photo, as faint as theirs, over the card and under its contents.
-        Scaled once per card size: the menu repaints on every hover."""
-        dpr = self.devicePixelRatioF()
-        key = (self._card.width(), self._card.height(), dpr)
-        if self._backdrop_key != key:
-            source = QPixmap(theme.BACKDROP)
-            if source.isNull():
-                return
-            width, height = round(self._card.width() * dpr), round(self._card.height() * dpr)
-            scaled = source.scaled(width, height, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-            self._backdrop = scaled.copy((scaled.width() - width) // 2, (scaled.height() - height) // 2,
-                                         width, height)
-            self._backdrop.setDevicePixelRatio(dpr)
-            self._backdrop_key = key
-        path = QPainterPath()
-        path.addRoundedRect(self._card, RADIUS, RADIUS)
-        p.save()
-        p.setClipPath(path)
-        p.setOpacity(theme.BACKDROP_OPACITY)
-        p.drawPixmap(self._card.topLeft(), self._backdrop)
-        p.restore()
+    def _badge(self) -> QRectF:
+        return QRectF(self._card.left() + PAD, SHADOW + (HEADER_H - 36) / 2 + 2, 36, 36)
+
+    def _footer_rect(self) -> QRectF:
+        return QRectF(self._card.left() + PAD, self._card.bottom() - FOOTER_H, CARD_W - 2 * PAD,
+                      FOOTER_H - 4)
 
     def paintEvent(self, event):
         c = theme.colors()
@@ -399,7 +404,8 @@ class DropMenu(QWidget):
             p.setPen(c.border)
             p.setBrush(c.card)
             p.drawRoundedRect(self._card.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
-        self._paint_backdrop(p)
+        if self._known:             # not while it only waits for a drag, all but invisible
+            self._paint_flower(p)
 
         self._paint_header(p, c)
         for item in self._items:
@@ -427,8 +433,8 @@ class DropMenu(QWidget):
         p.end()
 
     def _paint_header(self, p: QPainter, c) -> None:
-        title, subtitle, glyph = describe(self._paths) if self._paths else ('', '', 'files')
-        badge = QRectF(self._card.left() + PAD, SHADOW + (HEADER_H - 36) / 2 + 2, 36, 36)
+        title, subtitle, glyph = self._header
+        badge = self._badge()
         p.setPen(Qt.NoPen)
         p.setBrush(c.chip)
         p.drawRoundedRect(badge, 9, 9)
@@ -496,8 +502,7 @@ class DropMenu(QWidget):
                    metrics.elidedText(item.op.label_for(self._paths), Qt.ElideRight, int(r.width() - 8)))
 
     def _paint_footer(self, p: QPainter, c) -> None:
-        rect = QRectF(self._card.left() + PAD, self._card.bottom() - FOOTER_H, CARD_W - 2 * PAD,
-                      FOOTER_H - 4)
+        rect = self._footer_rect()
         if self._hover and self._hover.op:
             text = self._hover.op.hint
             taken, skipped = catalog.split(self._hover.op, self._paths)
@@ -510,3 +515,98 @@ class DropMenu(QWidget):
         metrics = QFontMetrics(p.font())
         theme.draw_line(p, rect, Qt.AlignLeft | Qt.AlignVCenter,
                    metrics.elidedText(text, Qt.ElideRight, int(rect.width())))
+
+    # ------------------------------------------------------------------ blossom
+
+    def prepare(self) -> None:
+        """Reads the flower and unpacks its first picture ahead, so the first drag isn't held up."""
+        from PIL import Image, ImageDraw, ImageFilter  # noqa: F401 - for the mask
+        ukon.image('menu', 'loop', self._at, theme.is_dark(), self.devicePixelRatioF(), FLOWER_CELL)
+
+    def _find_words(self) -> tuple:
+        """Where small text lies over the flower, from the layout."""
+        def wide(text: str, size: float, weight=QFont.Normal) -> int:
+            return QFontMetrics(theme.font(size, weight)).horizontalAdvance(text) + 4
+
+        badge, footer = self._badge(), self._footer_rect()
+        title, subtitle, _glyph = self._header
+        left = badge.right() + 10
+        header = max(TEXT_W, wide(title, 10, QFont.DemiBold), wide(subtitle, 9))
+        hints = max([TEXT_W] + [wide(i.op.hint, 9) for i in self._items if i.op])
+        found = [QRectF(left, badge.top(), min(header, self._card.right() - PAD - left), 40),
+                 QRectF(footer.left() - 2, footer.top() + 2, min(hints, footer.width()), 24)]
+        found += [QRectF(r.left(), r.top() + 4, max(70, wide(title, 9, QFont.DemiBold)), 20)
+                  for r, title in self._labels]
+        found += [i.rect.adjusted(6, 2, -6, -2) for i in self._items if i.kind == 'tab']
+        if self._empty:
+            found.append(QRectF(footer.left(), SHADOW + HEADER_H + TABS_H + PAD, footer.width(), 40))
+        return tuple((r.x() - self._card.x(), r.y() - self._card.y(), r.width(), r.height()) for r in found)
+
+    def _shade(self, dark: bool, ratio: float) -> QImage:
+        """The mask over the card: kept until its size, the screen's scale, the theme or the text's
+        places change."""
+        size = round(self._card.width()), round(self._card.height())
+        key = (size, ratio, dark, self._words)
+        if key != self._mask_key:
+            from PIL import Image, ImageDraw, ImageFilter
+            full, low = DIM[dark]
+            shade = Image.new('L', size, round(255 * full))
+            draw = ImageDraw.Draw(shade)
+            for x, y, width, height in self._words:
+                draw.rounded_rectangle((x - 4, y - 3, x + width + 4, y + height + 3), 8, fill=round(255 * low))
+            shade = shade.filter(ImageFilter.GaussianBlur(7))     # no edges
+            image = QImage(shade.tobytes(), *size, size[0], QImage.Format_Alpha8)
+            self._mask = image.scaled(round(size[0] * ratio), round(size[1] * ratio),
+                                      Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            self._mask.setDevicePixelRatio(ratio)
+            self._mask_key = key
+        return self._mask
+
+    def _paint_flower(self, p: QPainter) -> None:
+        dark, ratio = theme.is_dark(), self.devicePixelRatioF()
+        shade = self._shade(dark, ratio)
+        key = (self._at, self._mask_key)
+        if key != self._picture_key:
+            picture = ukon.image('menu', 'loop', self._at, dark, ratio, FLOWER_CELL)
+            picture.setDevicePixelRatio(ratio)
+            size = picture.deviceIndependentSize()
+            x = SHADOW + round((self._card.width() - size.width()) / 2) + FLOWER_NUDGE[0]
+            y = SHADOW + round((self._card.height() - size.height()) / 2) + FLOWER_NUDGE[1]
+            # On whole pixels of the screen, or the pixel art blurs.
+            self._spot = QRectF(round(x * ratio) / ratio, round(y * ratio) / ratio, size.width(), size.height())
+            painter = QPainter(picture)
+            painter.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+            painter.drawImage(self._card.topLeft() - self._spot.topLeft(), shade)
+            painter.end()
+            self._picture, self._picture_key = picture, key
+        path = QPainterPath()
+        path.addRoundedRect(self._card, RADIUS, RADIUS)
+        p.save()
+        p.setClipPath(path, Qt.IntersectClip)
+        p.drawImage(self._spot.topLeft(), self._picture)
+        p.restore()
+
+    def _move(self) -> None:
+        """The flower sways only while it can be seen; on battery or with animations off it holds still."""
+        if self.isVisible() and self._known and theme.motion_on() and not ukon.on_battery():
+            if not self._sway.isActive():
+                self._sway.start(SWAY_MS)
+        else:
+            self._sway.stop()
+
+    def _tick(self) -> None:
+        if ukon.on_battery():
+            self._sway.stop()
+            return
+        self._at = (self._at + 1) % ukon.drawings('menu').clips['loop'][1]
+        # Only the flower's part of the card.
+        self.update((self._spot & self._card).toAlignedRect() if not self._spot.isEmpty() else self.rect())
+
+    def showEvent(self, event):
+        self._move()
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        self._sway.stop()
+        self._picture = self._picture_key = None
+        super().hideEvent(event)

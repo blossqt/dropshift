@@ -47,7 +47,9 @@ a = Analysis(
     [os.path.join(app_dir, 'main.py')],
     pathex=[app_dir],
     binaries=qt_plugin_binaries,
-    datas=[(os.path.join(app_dir, 'dropshift', 'ui', 'backdrop.jpg'), os.path.join('dropshift', 'ui')), (os.path.join(app_dir, 'dropshift', 'ui', 'GeistSerif-Regular.ttf'), os.path.join('dropshift', 'ui')), (os.path.join(app_dir, 'dropshift', 'ui', 'GeistSerif-OFL.txt'), os.path.join('dropshift', 'ui'))],     # the window's faint photo
+    datas=[(os.path.join(app_dir, 'dropshift', 'ui', 'backdrop.jpg'), os.path.join('dropshift', 'ui')), (os.path.join(app_dir, 'dropshift', 'ui', 'GeistSerif-Regular.ttf'), os.path.join('dropshift', 'ui')), (os.path.join(app_dir, 'dropshift', 'ui', 'GeistSerif-OFL.txt'), os.path.join('dropshift', 'ui'))]
+          + [(os.path.join(app_dir, 'dropshift', 'ui', f'ukon-{name}.bloom'), os.path.join('dropshift', 'ui'))
+             for name in ('menu', 'progress', 'petals')],     # the window's faint photo, Ukon's drawings
     hiddenimports=hiddenimports,
     hookspath=[],
     excludes=[

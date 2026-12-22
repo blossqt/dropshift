@@ -24,6 +24,7 @@ from .menu import DropMenu
 from .settings import Settings
 from .suitetray import SuiteTray
 from .ui import icons, theme
+from .ui.burst import PetalBurst
 from .ui.dialogs import SettingsDialog, WelcomeDialog
 from .ui.floater import FloatShelf
 from .ui.info_window import InfoWindow
@@ -51,6 +52,7 @@ class Controller(QObject):
         self.menu = DropMenu(keys)
         self.runner = JobRunner(self)
         self.toasts = ToastStack()
+        self.petals = PetalBurst()
         self.shelves: list[FloatShelf] = []
         self.windows: list = []
         self.paused = False
@@ -60,11 +62,13 @@ class Controller(QObject):
         self.watcher.moved.connect(self.menu.track)
         self.watcher.released.connect(self.menu.released)
         self.watcher.escaped.connect(self.menu.dismiss)
-        self.menu.chosen.connect(self.perform)
+        self.menu.chosen.connect(self._dropped)
 
         self._make_tray()
         self._listen()
         self.watcher.start()
+        # The menu's flower read once start-up has settled, rather than as the first drag arrives.
+        QTimer.singleShot(1500, self.menu, self.menu.prepare)
         # Windows' text readers made now, off the UI thread: the drop menu asks whether there are
         # any (for Copy text) mid-drag, where making them would hold the menu up.
         threading.Thread(target=suiteocr.available, daemon=True).start()
@@ -78,10 +82,23 @@ class Controller(QObject):
         if not self.paused:
             self.menu.open(mode, QCursor.pos())
 
+    def _dropped(self, op: Op, paths: list[Path]) -> None:
+        # Petals where it was let go: asked for first, as a choice that opens a dialog only returns once
+        # that is closed, and thrown from the event loop, so that the job does not wait for them.
+        spot = QCursor.pos()
+        QTimer.singleShot(0, self, lambda: self._throw_petals(spot))
+        self.perform(op, paths)
+
+    def _throw_petals(self, spot) -> None:
+        try:
+            self.petals.throw(spot)
+        except Exception:  # noqa: BLE001 - only petals
+            traceback.print_exc()
+
     def perform(self, op: Op, paths: list[Path]) -> None:
         taken, skipped = catalog.split(op, paths)
         if not taken:
-            self.toasts.show(op.label, 'No supported files').finish(op.label, 'No supported files')
+            self.toasts.show(op.label, 'No supported files').finish(op.label, 'No supported files', error=True)
             return
         windows = {'actions.float': self._float, 'tools.info': self._show_info,
                    'tools.edit': self._edit_media}
@@ -272,6 +289,7 @@ class Controller(QObject):
 
     def quit(self) -> None:
         self.watcher.stop()
+        self.petals.stop()
         self.tray.stop()
         QApplication.quit()
 
