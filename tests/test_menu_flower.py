@@ -18,13 +18,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
 
 from PySide6.QtCore import QMimeData, QPoint, QRectF, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
 from dropshift import menu as menu_module  # noqa: E402
 from dropshift.menu import DIM, FLOWER_NUDGE, SWAY_MS, DropMenu  # noqa: E402
+from dropshift.settings import Settings  # noqa: E402
 from dropshift.ui import theme, ukon  # noqa: E402
+from dropshift.ui.dialogs import SettingsDialog, WelcomeDialog  # noqa: E402
 
 
 class FlowerTests(unittest.TestCase):
@@ -207,6 +209,23 @@ class FlowerTests(unittest.TestCase):
         self.menu.prepare()
         self.assertFalse(self.menu.isVisible())
         self.assertFalse(self.menu._sway.isActive())
+
+
+class WindowsTests(unittest.TestCase):
+    def test_settings_and_welcome_have_the_flower_in_place_of_the_photo(self):
+        settings = Settings()
+        for window in (SettingsDialog(settings), WelcomeDialog(settings.keys)):
+            with self.subTest(type(window).__name__):
+                self.addCleanup(window.deleteLater)
+                self.addCleanup(window.hide)
+                window.show()
+                QApplication.processEvents()
+                bed = window.blossom._bed
+                self.assertIs([w for w in window.children() if isinstance(w, QWidget)][0], bed)
+                self.assertEqual(bed.geometry(), window.blossom.rect())
+                window.blossom._find_words()
+                self.assertTrue(window.blossom._words, 'dimmed under its words')
+        self.assertEqual(list(Path(theme.__file__).parent.glob('*.jpg')), [])
 
 
 if __name__ == '__main__':
