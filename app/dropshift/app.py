@@ -382,6 +382,9 @@ def self_test(argv: list[str]) -> int:
     from PySide6.QtMultimedia import QMediaFormat
     if not QMediaFormat().supportedFileFormats(QMediaFormat.Decode):
         return 1
+    # Qt falls back to Windows' own player, with fewer formats, when its FFmpeg one can't load.
+    if getattr(sys, 'frozen', False) and not ctypes.windll.kernel32.GetModuleHandleW('ffmpegmediaplugin.dll'):
+        return 1
     # Windows' text recognition came along, for Copy text.
     from winrt.windows.graphics.imaging import SoftwareBitmap  # noqa: F401
     from winrt.windows.media.ocr import OcrEngine  # noqa: F401

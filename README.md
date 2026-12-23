@@ -103,7 +103,7 @@ Like the other suite apps, everything heavy lives in
 `%LOCALAPPDATA%\DropshiftBuild`, not in the project folder.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build\bootstrap.ps1     # venv + FFmpeg (once)
+powershell -ExecutionPolicy Bypass -File build\bootstrap.ps1     # venv + FFmpeg (once; compiles FFmpeg with Grabbit's MSYS2)
 powershell -ExecutionPolicy Bypass -File build\build_app.ps1     # -> dist\Dropshift\Dropshift.exe
 ```
 

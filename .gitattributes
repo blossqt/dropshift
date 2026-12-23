@@ -1,0 +1,2 @@
+# Runs in MSYS2's bash, where a carriage return is part of the command.
+*.sh text eol=lf

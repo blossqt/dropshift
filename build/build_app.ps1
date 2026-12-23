@@ -18,6 +18,10 @@ $Tools = Join-Path $Dist 'tools'
 function Fail($msg) { Write-Host "ERROR: $msg" -ForegroundColor Red; exit 1 }
 
 if (-not (Test-Path $Py)) { Fail "venv missing - run build\bootstrap.ps1 first" }
+# An FFmpeg left from before build_ffmpeg.sh, or from an older recipe of it, would be packaged without a word.
+$Recipe = (Select-String -Path (Join-Path $PSScriptRoot 'build_ffmpeg.sh') -Pattern '^recipe=(\d+)' | Select-Object -First 1).Matches[0].Groups[1].Value
+$Made = Get-Content (Join-Path $Comp 'ffmpeg\BUILD.txt') -TotalCount 1 -ErrorAction SilentlyContinue
+if ("$Made" -notmatch "recipe $Recipe$") { Fail 'the FFmpeg in components is missing or out of date - run build\bootstrap.ps1 -Part components first' }
 # PyInstaller empties dist\Dropshift first and stops at the first file in use,
 # which leaves a running copy with half its files gone.
 $Running = Get-Process -Name Dropshift -ErrorAction SilentlyContinue |
