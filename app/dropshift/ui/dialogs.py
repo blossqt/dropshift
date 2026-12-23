@@ -12,6 +12,7 @@ from .. import __version__, locate, win32
 from ..catalog import MODE_TITLES, MODES
 from ..engines import office
 from . import icons, suitesettings, theme
+from .suitebloom import Blossom
 from .suitesettings import BODY, SMALL, form, framed, label, section, switch
 
 KEY_CHOICES = [('Shift', 'shift'), ('Ctrl', 'ctrl'), ('Alt', 'alt'), ('Off', 'off')]
@@ -26,12 +27,14 @@ class SettingsDialog(QDialog):
 
     def __init__(self, settings, controller=None, parent=None):
         super().__init__(parent)
-        theme.frost(self, backdrop=theme.BACKDROP)
+        theme.frost(self)
+        self.blossom = Blossom(self, theme.BLOSSOM, corner=(None, 1), strength=(0.95, 0.62))
         self.settings = settings
         self.controller = controller
         self.setWindowTitle('Dropshift settings')
         self.setWindowIcon(icons.app_icon())
         frame = suitesettings.SettingsFrame(self, icons.render_app_icon(28))
+        frame.pages.currentChanged.connect(self.blossom.turned)
         pages = iter(self.PAGES)
 
         # ---------------------------------------------------------------- general
@@ -280,7 +283,8 @@ def _status_grid() -> QWidget:
 class WelcomeDialog(QDialog):
     def __init__(self, keys: dict[str, str], parent=None):
         super().__init__(parent)
-        theme.frost(self, backdrop=theme.BACKDROP)
+        theme.frost(self)
+        self.blossom = Blossom(self, theme.BLOSSOM, corner=(None, 1), strength=(0.95, 0.62))
         self.setWindowTitle('Dropshift')
         self.setWindowIcon(icons.app_icon())
         self.setMinimumWidth(420)
