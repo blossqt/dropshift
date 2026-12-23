@@ -181,9 +181,12 @@ def _open_book(app, src: Path, scratch: Path, raw: bytes | None):
         origin = UTF8
     else:
         copy.write_bytes(raw)
-    app.Workbooks.OpenText(str(copy), Origin=origin, DataType=XL_DELIMITED,
-                           TextQualifier=XL_DOUBLE_QUOTE, Tab=tab, Semicolon=semicolon,
-                           Comma=not tab and not semicolon, Local=False)
+    # Every delimiter is said, wanted or not: with some left out, Excel overlooks Comma and
+    # Semicolon and puts each line in one cell.
+    app.Workbooks.OpenText(str(copy), Origin=origin, StartRow=1, DataType=XL_DELIMITED,
+                           TextQualifier=XL_DOUBLE_QUOTE, ConsecutiveDelimiter=False,
+                           Tab=tab, Semicolon=semicolon, Comma=not tab and not semicolon,
+                           Space=False, Other=False, Local=False)
     return app.ActiveWorkbook
 
 
