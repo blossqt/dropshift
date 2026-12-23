@@ -486,7 +486,20 @@ class Office(Base):
             with self.subTest(target=target):
                 self.run_op(f'convert.sheet.{target}', xlsx)
         back = self.run_op('convert.sheet.csv', xlsx).outputs[0]
-        self.assertIn('Zürich', back.read_text(encoding='utf-8-sig'))
+        self.assertEqual(list(csv.reader(back.read_text(encoding='utf-8-sig').splitlines())),
+                         [['name', 'city'], ['Ada', 'London'], ['Zoë', 'Zürich']])
+
+    @unittest.skipUnless(office.available('Excel'), 'Excel not installed')
+    def test_excel_splits_text_into_columns(self):
+        rows = [['ID', 'Name', 'Town'], ['1', 'Zoë', 'Oslo, Norway; east']]
+        for number, (delimiter, suffix) in enumerate(((',', 'csv'), (';', 'csv'), ('\t', 'tsv'))):
+            with self.subTest(delimiter=delimiter):
+                source = Path(self.s['csv']).with_name(f'table {number}.{suffix}')
+                with open(source, 'w', newline='', encoding='utf-8') as handle:
+                    csv.writer(handle, delimiter=delimiter).writerows(rows)
+                xlsx = self.run_op('convert.sheet.xlsx', source).outputs[0]
+                back = self.run_op('convert.sheet.csv', xlsx).outputs[0]
+                self.assertEqual(list(csv.reader(back.read_text(encoding='utf-8-sig').splitlines())), rows)
 
     @unittest.skipUnless(office.available('PowerPoint'), 'PowerPoint not installed')
     def test_powerpoint(self):
