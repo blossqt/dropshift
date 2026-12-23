@@ -15,8 +15,8 @@ from . import suitetheme
 from .suitetheme import *  # noqa: F401,F403 - the suite's look, used as theme.<name>
 from .suitetheme import ACCENT, ON_ACCENT, is_dark
 
+BLOSSOM = str(Path(__file__).with_name('ukon-menu.bloom'))     # the drop menu's flower, behind the windows too
 
-BACKDROP = str(Path(__file__).with_name('backdrop.jpg'))     # Iewek Gnos's blossom, on Unsplash, faint behind the windows
 
 
 @dataclass(frozen=True)
