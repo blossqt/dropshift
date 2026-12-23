@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import shutil
@@ -51,6 +52,27 @@ class _LastInput(ctypes.Structure):
 user32.GetLastInputInfo.argtypes = [ctypes.POINTER(_LastInput)]
 _kernel32 = ctypes.WinDLL('kernel32')
 _kernel32.GetTickCount.restype = wintypes.DWORD
+
+
+_kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                  wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+_kernel32.CreateFileW.restype = wintypes.HANDLE
+_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+
+@contextlib.contextmanager
+def held_unchanged(path: Path):
+    """While this lasts others may read the file, but not write to it or delete it.
+
+    Where that cannot be had, as when someone has it open for writing, it goes on without.
+    """
+    # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING
+    handle = _kernel32.CreateFileW(str(path), 0x80000000, 0x1, None, 3, 0, None)
+    try:
+        yield
+    finally:
+        if handle != wintypes.HANDLE(-1).value:
+            _kernel32.CloseHandle(handle)
 
 
 def idle_seconds() -> float:

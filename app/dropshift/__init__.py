@@ -1,4 +1,4 @@
 """Dropshift: converts, edits and moves files from a menu that opens mid-drag."""
 
-__version__ = "0.1.66"
+__version__ = "0.1.67"
 APP_NAME = "Dropshift"

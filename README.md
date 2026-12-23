@@ -74,6 +74,8 @@ as a WEBP.
 - **FFmpeg** for video, audio and subtitles - bundled with the app.
 - **Microsoft Word, Excel and PowerPoint** for documents, spreadsheets and
   slides (and PDF to Word). Without them those choices simply don't appear.
+  Files are opened with macros switched off; workbooks with old Excel 4.0 macros,
+  encrypted ones and ones that can't be checked are not opened.
 - **7-Zip**, if installed, for 7Z, RAR and ISO archives. ZIP and TAR work without it.
 - **Windows' text recognition** for Copy text: built into Windows, reading the languages set up in
   Settings, Time & language. It runs on this PC; nothing is sent anywhere.
