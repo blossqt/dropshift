@@ -584,7 +584,7 @@ class DropMenu(QWidget):
             picture = ukon.image('menu', 'loop', self._at, dark, ratio, FLOWER_CELL)
             picture.setDevicePixelRatio(ratio)
             size = picture.deviceIndependentSize()
-            drawn = ukon.drawings('menu')           # its middle in the card's; the stalk goes on below
+            drawn = ukon.drawings('menu')           # its middle in the card's; the branch is above
             middle = [at * size.width() / drawn.width for at in drawn.middle]
             x = SHADOW + round(self._card.width() / 2 - middle[0]) + FLOWER_NUDGE[0]
             y = SHADOW + round(self._card.height() / 2 - middle[1]) + FLOWER_NUDGE[1]
