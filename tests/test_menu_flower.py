@@ -84,12 +84,13 @@ class FlowerTests(unittest.TestCase):
             self.assertAlmostEqual(start + at * size.width() / drawn.width - centre, nudge, delta=1)
         self.assertGreater(size.width(), card.width() - 10)
 
-    def test_its_stalk_reaches_the_foot_of_every_menu(self):
+    def test_its_branch_comes_in_over_the_top_or_the_right_of_every_menu(self):
         for mode in ('convert', 'tools', 'actions'):
             with self.subTest(mode):
                 self.show(mode)
                 self.menu.grab()
-                self.assertGreaterEqual(self.menu._spot.bottom(), self.menu._card.bottom())
+                self.assertLessEqual(self.menu._spot.top(), self.menu._card.top())
+                self.assertGreaterEqual(self.menu._spot.right(), self.menu._card.right())
                 self.menu.dismiss()
 
     def test_sways_while_shown_and_stops_when_hidden(self):
