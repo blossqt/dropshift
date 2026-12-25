@@ -31,7 +31,7 @@ class FloatShelf(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint
                          | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        theme.frost(self)
+        theme.frost(self, own_mode=True)       # light or dark by what is behind it
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
         self.paths: list[Path] = []
@@ -167,6 +167,7 @@ class FloatShelf(QWidget):
 
     # ------------------------------------------------------------------ painting
 
+    @theme.in_mode
     def paintEvent(self, event):
         c = theme.colors()
         p = QPainter(self)

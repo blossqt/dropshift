@@ -140,7 +140,7 @@ class DropMenu(QWidget):
                          | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        theme.frost(self, fade=False)     # it opens nearly invisible, as a probe, and fades in itself
+        theme.frost(self, fade=False, own_mode=True)     # light or dark by what is behind it; it opens nearly invisible, as a probe, and fades in itself
         self.setAcceptDrops(True)
         self.keys = keys
         self._mode = 'convert'
@@ -394,6 +394,7 @@ class DropMenu(QWidget):
         return QRectF(self._card.left() + PAD, self._card.bottom() - FOOTER_H, CARD_W - 2 * PAD,
                       FOOTER_H - 4)
 
+    @theme.in_mode
     def paintEvent(self, event):
         c = theme.colors()
         p = QPainter(self)
