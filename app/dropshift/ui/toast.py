@@ -33,7 +33,7 @@ class Toast(QWidget):
                          | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        theme.frost(self)
+        theme.frost(self, own_mode=True)       # light or dark by what is behind it
         self.setMouseTracking(True)
         self.resize(WIDTH + 2 * SHADOW, HEIGHT + 2 * SHADOW)
         self.title, self.detail = title, detail
@@ -227,6 +227,7 @@ class Toast(QWidget):
 
     # ------------------------------------------------------------------ painting
 
+    @theme.in_mode
     def paintEvent(self, event):
         c = theme.colors()
         p = QPainter(self)
