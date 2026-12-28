@@ -28,17 +28,20 @@ desktop, a download bar - and while the button is still held, press:
 
 The menu appears under the cursor; drop the file on a choice. Results are
 saved next to the original as `name.jpg`, `name (compressed).png` and so on,
-never over an existing file. A card in the corner shows progress, then
-**Show in folder**. Hover over a menu's tabs to switch between them mid-drag;
+never over an existing file. A card in the corner shows progress and stays
+while the job runs; when it is done, **Show in folder** or a click on the card
+shows the file. Hover over a menu's tabs to switch between them mid-drag;
 Esc, or dragging well away from the menu, closes it.
 Behind its choices an Ukon cherry blossom sways, in fine pixel art (still on battery or with animations off).
 
 Opening Dropshift (from Start, a second time, or from its tray icon) shows its
 window: the keys, the latest files it made since it started (kept in memory
-only) and **Pause**. A start at sign-in shows nothing. The keys, and where
-results go, can be changed under **Settings** there, or from the tray icon's
-menu; each change is saved as it is made. A drop is always taken as a copy: Explorer reads Shift as
-"move", and Dropshift never lets that delete your original.
+only) and **Pause**. A start at sign-in shows nothing.
+The very first start shows how it works, then the window once that is closed.
+The keys, and where results go, can be changed under **Settings** there, or from
+the tray icon's menu; each change is saved as it is made. A drop is always taken
+as a copy: Explorer reads Shift as "move", and Dropshift never lets that delete
+your original.
 
 **Edit** opens an editor for any video, audio file or animated GIF (the tile
 says Edit video, Edit audio or Edit GIF). Play it, drag the handles on the

@@ -21,6 +21,7 @@ from .. import APP_NAME, win32
 from ..catalog import MODE_TITLES, MODES
 from . import icons, suitesettings, theme
 from .dialogs import MODE_BLURBS, SettingsDialog
+from .suitebar import LOGO, TopBar
 from .suitebloom import Blossom
 
 KEPT = 10       # results kept for "Latest files"
@@ -170,27 +171,15 @@ class HomeWindow(QWidget):
         """
 
     def _top_bar(self) -> QWidget:
-        bar = QWidget()
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(20, 12, 20, 8)
-        row.setSpacing(12)
-        row.addStrut(34)                            # its buttons' height, shown or not
-        self.back_button = QPushButton('‹  Back')
-        self.back_button.setToolTip('Back (Esc)')
-        self.back_button.setAccessibleName('Back')
-        self.back_button.setCursor(Qt.PointingHandCursor)
-        self.back_button.clicked.connect(lambda: self.close_settings())
-        self.back_button.hide()
-        row.addWidget(self.back_button)
-        logo = QLabel()
-        logo.setPixmap(icons.render_app_icon(30))
-        row.addWidget(logo)
-        row.addWidget(suitesettings.heading(APP_NAME, 17), 1)
-        self.settings_button = QPushButton('Settings')
-        self.settings_button.setCursor(Qt.PointingHandCursor)
-        self.settings_button.clicked.connect(lambda: self.show_settings())
-        row.addWidget(self.settings_button)
-        return bar
+        self.bar = TopBar(APP_NAME, icons.logo(LOGO))
+        self.bar.hanami_missing.connect(lambda: self.controller.toasts.show(
+            "Hanami couldn't be opened",
+            'Open it from the Start menu. If it is not there, install it again.', error=True))
+        self.bar.setContentsMargins(20, 12, 20, 8)
+        self.bar.back.connect(self.close_settings)
+        self.bar.settings.connect(self.show_settings)
+        self.back_button, self.settings_button = self.bar.back_button, self.bar.settings_button
+        return self.bar
 
     def _home_page(self) -> QWidget:
         page = QWidget()
@@ -359,8 +348,7 @@ class HomeWindow(QWidget):
             page.pages.currentChanged.connect(self.blossom.turned)
             self.body.addWidget(page)
             self.body.setCurrentWidget(page)
-            self.back_button.show()
-            self.settings_button.hide()
+            self.bar.show_back(True)
             self.blossom.turned()
         self.settings_page.setFocus()
         return self.settings_page
@@ -382,8 +370,7 @@ class HomeWindow(QWidget):
             self.blossom._pages.discard(area.verticalScrollBar())
         page.setParent(None)                        # or it could find them again before the page is gone
         page.deleteLater()
-        self.back_button.hide()
-        self.settings_button.show()
+        self.bar.show_back(False)
         self.setFocus()
         self.refresh()
         self.blossom.turned()

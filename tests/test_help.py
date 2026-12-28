@@ -40,6 +40,16 @@ class HelpTests(unittest.TestCase):
         self.assertNotIn('next to the original', chosen)
         self.assertIn('the folder chosen in Settings', chosen)
 
+    def test_where_it_is(self):
+        dialog = dialogs.WelcomeDialog(KEYS)
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog._where.text(), 'It runs in the tray.')
+        dialog.set_in_suite(True)
+        self.assertEqual(dialog._where.text(), "It is in Hanami's tray icon.")
+        out = dialogs.WelcomeDialog(KEYS, in_tray=False)
+        self.addCleanup(out.deleteLater)
+        self.assertEqual(out._where.text(), 'It opens from Start or from Hanami.')
+
     def test_only_the_keys_in_use(self):
         keys = dict(KEYS, tools='off')
         for text in (self.words(keys), self.tip(keys)):

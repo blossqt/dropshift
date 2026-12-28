@@ -29,7 +29,8 @@ from .ui.dialogs import WelcomeDialog
 from .ui.floater import FloatShelf
 from .ui.home import HomeWindow, Results, plain_reason
 from .ui.info_window import InfoWindow
-from .ui.toast import ToastStack
+from .ui.suitetoast import ToastStack
+from .ui.toast import Toast
 from .ui.media_editor import MediaEditor
 from .watcher import DragWatcher
 
@@ -54,7 +55,7 @@ class Controller(QObject):
         self.watcher = DragWatcher(keys, self)
         self.menu = DropMenu(keys)
         self.runner = JobRunner(self)
-        self.toasts = ToastStack()
+        self.toasts = ToastStack(icons.logo(20))
         self.petals = PetalBurst()
         self.shelves: list[FloatShelf] = []
         self.windows: list = []
@@ -70,6 +71,7 @@ class Controller(QObject):
         self.menu.chosen.connect(self._dropped)
 
         self._make_tray()
+        self.tray.toasts = self.toasts
         self._listen()
         self.watcher.start()
         # The menu's flower read once start-up has settled, rather than as the first drag arrives.
@@ -121,7 +123,7 @@ class Controller(QObject):
         taken, skipped = catalog.split(op, paths)
         if not taken:
             self.results.add(_name(paths), f'{op.label}: no supported files', error=True)
-            self.toasts.show(op.label, 'No supported files').finish(op.label, 'No supported files', error=True)
+            self._job_card(op.label, 'No supported files').finish(op.label, 'No supported files', error=True)
             return
         windows = {'actions.float': self._float, 'tools.info': self._show_info,
                    'tools.edit': self._edit_media}
@@ -167,8 +169,11 @@ class Controller(QObject):
                   destination: Path | None = None, output_folder: str | None = None) -> None:
         job = Job(op, files, skipped,
                   self.settings.output_folder if output_folder is None else output_folder, destination)
-        toast = self.toasts.show(title, 'Starting…')
+        toast = self._job_card(title, 'Starting…')
         self.runner.start(job, toast.set_progress, lambda job, error: self._finished(job, error, toast))
+
+    def _job_card(self, title: str, detail: str = '') -> Toast:
+        return self.toasts.add(Toast(title, detail))
 
     def _run_now(self, op: Op, paths: list[Path]) -> None:
         try:
@@ -177,7 +182,7 @@ class Controller(QObject):
             traceback.print_exc()
             self._record_failure(op, paths, str(error) if isinstance(error, UserError)
                                  else f'{type(error).__name__}: {error}')
-            self.toasts.show(op.label).finish(f'{op.label} failed', str(error), error=True)
+            self._job_card(op.label).finish(f'{op.label} failed', str(error), error=True)
             return
         done = {'actions.copy': f'Copied {_name(paths)}',
                 'actions.copy_path': 'Copied the path' if len(paths) == 1 else f'Copied {len(paths)} paths',
@@ -185,10 +190,12 @@ class Controller(QObject):
         if op.id in done:
             self.results.add(_name(paths), done[op.id] if op.id == 'web.grabbit' else
                              'Copied' if op.id == 'actions.copy' else 'Copied the path', _source(paths))
-            self.toasts.show(done[op.id]).finish(done[op.id])
+            self._job_card(done[op.id]).finish(done[op.id])
 
     def _finished(self, job: Job, error: str, toast) -> None:
         op = job.op
+        if toast.dismissed:                     # put away while it ran: the end is still said
+            toast = self._job_card(op.label)
         if error:
             self._record_failure(op, job.files, error)
             toast.finish(f'{op.label} failed', error, error=True)
@@ -348,8 +355,11 @@ class Controller(QObject):
         catalog.set_custom(self.settings.custom)
 
     def show_welcome(self) -> WelcomeDialog:
-        dialog = WelcomeDialog(self.settings.keys, self.settings.output_folder)
+        dialog = WelcomeDialog(self.settings.keys, self.settings.output_folder,
+                               in_suite=bool(self.tray.in_suite), in_tray=self.settings.tray_shown)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
+        # Hanami is found a moment after a start, and can come or go while this is open.
+        self.tray.in_suite_changed.connect(dialog.set_in_suite)
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()

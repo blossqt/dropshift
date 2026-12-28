@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QListWidget, QMessageBox, QPushButton, QRadioButton,
+                               QLineEdit, QListWidget, QPushButton, QRadioButton,
                                QVBoxLayout, QWidget)
 
 from .. import __version__, locate, win32
@@ -16,6 +16,7 @@ from ..engines import office
 from . import icons, suitesettings, theme
 from .suitebloom import Blossom
 from .suitesettings import BODY, SMALL, framed, label, section, switch
+from .suitetoast import ask, tell
 
 KEY_CHOICES = [('Shift', 'shift'), ('Ctrl', 'ctrl'), ('Alt', 'alt'), ('Off', 'off')]
 MODE_BLURBS = {'convert': 'make a copy in another format',
@@ -346,8 +347,8 @@ class SettingsDialog(QDialog):
         row = self._custom_list.currentRow()
         if not 0 <= row < len(self._custom):
             return
-        answer = QMessageBox.question(self, 'Dropshift', f"Remove the drop target {self._custom[row]['name']}?")
-        if answer == QMessageBox.Yes:
+        if ask(self, f"Remove the drop target {self._custom[row]['name']}?",
+               'It leaves the drop menu, and its command is forgotten.', 'Remove'):
             self._keep_custom(self._custom[:row] + self._custom[row + 1:], row)
 
 
@@ -428,7 +429,7 @@ class CustomDialog(QDialog):
 
     def _ok(self) -> None:
         if not self._name.text().strip() or not self._command.text().strip():
-            QMessageBox.warning(self, 'Dropshift', 'A name and a command are required.')
+            tell(self, 'Something is missing', 'A name and a command are required.')
             return
         self.accept()
 
@@ -456,22 +457,30 @@ def _status_grid() -> QWidget:
 
 
 class WelcomeDialog(QDialog):
-    def __init__(self, keys: dict[str, str], output_folder: str = '', parent=None):
+    def __init__(self, keys: dict[str, str], output_folder: str = '', parent=None, *,
+                 in_suite: bool = False, in_tray: bool = True):
+        """in_suite: folded into Hanami's tray icon. in_tray: shown in the tray at all."""
         super().__init__(parent)
         theme.frost(self)
+        theme.restyle(self, theme.card_style)
+        self._in_tray = in_tray
         self.blossom = Blossom(self, theme.BLOSSOM, corner=(1, 0), strength=(0.95, 0.62))
         self.setWindowTitle('Dropshift')
         self.setWindowIcon(icons.app_icon())
         self.setMinimumWidth(420)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 20)         # as the suite's question box
+        layout.setSpacing(12)
         top = QHBoxLayout()
+        top.setSpacing(12)
         logo = theme.Label()
-        logo.setPixmap(icons.render_app_icon(48))
+        logo.setPixmap(icons.logo(48))
         top.addWidget(logo, 0, Qt.AlignTop)
-        title = suitesettings.titled('Dropshift is running', 'It runs in the tray.')
+        title = suitesettings.titled('Dropshift is running', ' ')
+        self._where = title.layout().itemAt(1).widget()
+        self.set_in_suite(in_suite)
         top.addWidget(title, 1)
         layout.addLayout(top)
-        layout.addSpacing(16)
         lines = [f'<b>{win32.KEY_LABELS[keys[m]]}</b> to {MODE_BLURBS[m].rstrip(".")}'
                  for m in MODES if keys.get(m, 'off') != 'off']
         saved = 'in the folder chosen in Settings' if output_folder else 'next to the original'
@@ -485,7 +494,24 @@ class WelcomeDialog(QDialog):
         text.setWordWrap(True)
         text.setTextFormat(Qt.RichText)
         layout.addWidget(text)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok)
-        buttons.button(QDialogButtonBox.Ok).setText('OK')
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
+        layout.addSpacing(8)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch(1)
+        button = QPushButton('OK')
+        button.setCursor(Qt.PointingHandCursor)
+        button.setProperty('role', 'primary')
+        button.setDefault(True)
+        button.clicked.connect(self.accept)
+        row.addWidget(button)
+        layout.addLayout(row)
+        button.setFocus()
+
+    def set_in_suite(self, in_suite: bool) -> None:
+        if not self._in_tray:
+            where = 'It opens from Start or from Hanami.'
+        elif in_suite:
+            where = "It is in Hanami's tray icon."
+        else:
+            where = 'It runs in the tray.'
+        self._where.setText(where)

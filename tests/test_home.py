@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
 
 from PySide6.QtCore import QSettings, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
@@ -27,7 +27,7 @@ from dropshift import app as app_module  # noqa: E402
 from dropshift import catalog, web, win32  # noqa: E402
 from dropshift.jobs import Job, UserError  # noqa: E402
 from dropshift.settings import Settings  # noqa: E402
-from dropshift.ui import dialogs, home, suitesettings, theme  # noqa: E402
+from dropshift.ui import dialogs, home, suitebar, suitesettings, theme  # noqa: E402
 
 theme.install(app)
 
@@ -107,42 +107,13 @@ class Opening(HomeCase):
         self.assertTrue(controller._home.isVisible())
         controller._home.close()
 
-    def test_the_tray_opens_it(self):
-        items = self.controller.tray.set_menu.call_args.args[0]
-        self.assertEqual((items[0]['id'], items[0]['text'], items[0].get('default')),
-                         ('open', 'Open Dropshift', True))
-        self.assertEqual([i['id'] for i in items if i.get('default')], ['open'])
-        self.controller._tray_clicked('open')
-        self.assertIsNone(self.controller._home.settings_page)
-        self.controller._tray_clicked('settings')
-        self.assertIsNotNone(self.controller._home.settings_page)
-
-    def test_settings_command_and_esc(self):
-        self.controller.command('settings')
-        window = self.controller._home
-        self.assertIsNotNone(window.settings_page)
-        self.assertFalse(window.settings_button.isVisible())
-        QTest.keyClick(window.settings_page, Qt.Key_Return)
-        self.assertIsNotNone(window.settings_page)
-        QTest.keyClick(window.settings_page, Qt.Key_Escape)
-        self.assertIsNone(window.settings_page)
-        self.assertTrue(window.isVisible())
-        self.assertTrue(window.settings_button.isVisible())
-        QTest.keyClick(window, Qt.Key_Escape)
-        self.assertFalse(window.isVisible())
-
-    def test_closing_leaves_settings_and_hides(self):
-        self.controller.show_settings()
-        window = self.controller._home
-        window.close()
-        self.assertFalse(window.isVisible())
-        self.assertIsNone(window.settings_page)
-
-    def test_hidden_it_runs_no_timers(self):
-        window = self.open()
-        window.close()
-        app.processEvents()
-        self.assertFalse([t for t in window.findChildren(QTimer) if t.isActive()])
+    def test_the_first_start_welcomes_then_shows_the_window(self):
+        with mock.patch.dict(os.environ, DROPSHIFT_DEV='0'):
+            controller = app_module.Controller(startup=False)
+        self.assertIsNone(controller._home)
+        controller._welcome.accept()
+        self.assertTrue(controller._home.isVisible())
+        controller._home.close()
 
     def test_a_start_at_sign_in_shows_nothing(self):
         with mock.patch.dict(os.environ, DROPSHIFT_DEV='0'), \
@@ -182,6 +153,74 @@ class Opening(HomeCase):
                 mock.patch.object(controller, 'show_home') as shown:
             controller.quit()
         shown.assert_not_called()
+
+    def test_a_hanami_that_will_not_start_is_said(self):
+        window = self.open()
+        with mock.patch.object(suitebar, 'open_hanami', return_value=False), \
+                mock.patch.object(self.controller.toasts, 'show') as said:
+            window.bar.hanami_button.click()
+        self.assertEqual(said.call_args.args[0], "Hanami couldn't be opened")
+        self.assertTrue(said.call_args.kwargs['error'])
+
+    def test_the_logo_has_the_screens_own_pixels(self):
+        shown = self.open().bar.logo.pixmap()
+        self.assertEqual(shown.width(), round(suitebar.LOGO * shown.devicePixelRatio()))
+        self.assertEqual(shown.devicePixelRatio(), app.primaryScreen().devicePixelRatio())
+
+    def test_a_card_put_away_while_its_job_runs(self):
+        for error, said in (('', 'Saved a.png'), ('This video has no sound', 'PNG failed')):
+            job = Job(catalog.BY_ID['convert.image.png'], [self.folder / 'photo.jpg'], [])
+            (self.folder / 'a.png').write_bytes(b'x')
+            if not error:
+                job.add(self.folder / 'a.png')
+            card = self.controller._job_card('Converting photo.jpg to PNG')
+            card.close_toast()
+            QTest.qWait(600)                        # faded out and deleted
+            card.set_progress(0.5)
+            card.finish('Too late')
+            self.controller._finished(job, error, card)
+            self.assertEqual(self.controller.toasts.titles()[-1], said)
+        self.controller.toasts.close_all()
+
+    def test_corner_cards_go_in_one_stack(self):
+        self.assertIs(self.controller.tray.toasts, self.controller.toasts)
+
+    def test_the_tray_opens_it(self):
+        items = self.controller.tray.set_menu.call_args.args[0]
+        self.assertEqual((items[0]['id'], items[0]['text'], items[0].get('default')),
+                         ('open', 'Open Dropshift', True))
+        self.assertEqual([i['id'] for i in items if i.get('default')], ['open'])
+        self.controller._tray_clicked('open')
+        self.assertIsNone(self.controller._home.settings_page)
+        self.controller._tray_clicked('settings')
+        self.assertIsNotNone(self.controller._home.settings_page)
+
+    def test_settings_command_and_esc(self):
+        self.controller.command('settings')
+        window = self.controller._home
+        self.assertIsNotNone(window.settings_page)
+        self.assertFalse(window.settings_button.isVisible())
+        QTest.keyClick(window.settings_page, Qt.Key_Return)
+        self.assertIsNotNone(window.settings_page)
+        QTest.keyClick(window.settings_page, Qt.Key_Escape)
+        self.assertIsNone(window.settings_page)
+        self.assertTrue(window.isVisible())
+        self.assertTrue(window.settings_button.isVisible())
+        QTest.keyClick(window, Qt.Key_Escape)
+        self.assertFalse(window.isVisible())
+
+    def test_closing_leaves_settings_and_hides(self):
+        self.controller.show_settings()
+        window = self.controller._home
+        window.close()
+        self.assertFalse(window.isVisible())
+        self.assertIsNone(window.settings_page)
+
+    def test_hidden_it_runs_no_timers(self):
+        window = self.open()
+        window.close()
+        app.processEvents()
+        self.assertFalse([t for t in window.findChildren(QTimer) if t.isActive()])
 
 
 class Keys(HomeCase):
@@ -332,11 +371,12 @@ class Saving(HomeCase):
     def test_removing_a_drop_target_asks(self):
         self.controller.settings.custom = [{'name': 'Mine', 'command': 'x', 'mode': 'tools'}]
         page = self.open().show_settings()
-        with mock.patch.object(QMessageBox, 'question', return_value=QMessageBox.No):
+        with mock.patch.object(dialogs, 'ask', return_value=False):
             page._remove_custom()
         self.assertEqual(len(self.controller.settings.custom), 1)
-        with mock.patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+        with mock.patch.object(dialogs, 'ask', return_value=True) as asked:
             page._remove_custom()
+        self.assertEqual(asked.call_args.args[3], 'Remove')
         self.assertEqual(self.controller.settings.custom, [])
 
 
@@ -361,7 +401,7 @@ class LatestFiles(HomeCase):
         for name in outputs:
             (self.folder / name).write_bytes(b'x')
             job.add(self.folder / name)
-        self.controller._finished(job, error, mock.Mock())
+        self.controller._finished(job, error, mock.Mock(dismissed=False))
 
     def test_empty_then_newest_first_and_only_the_last_ten(self):
         window = self.open()
@@ -414,7 +454,7 @@ class LatestFiles(HomeCase):
                             (PermissionError('C:/private'), 'Windows did not allow it.'),
                             (UserError('That folder is no longer there'), 'That folder is no longer there')):
             broken = dataclasses.replace(op, run=mock.Mock(side_effect=error))
-            with mock.patch.object(self.controller.toasts, 'show'), mock.patch('traceback.print_exc'):
+            with mock.patch.object(self.controller.toasts, 'add'), mock.patch('traceback.print_exc'):
                 self.controller._run_now(broken, [self.folder / 'a.txt'])
             self.assertEqual(self.controller.results.items[0].detail, f'{op.label} failed. {said}')
 
@@ -428,7 +468,7 @@ class LatestFiles(HomeCase):
 
     def test_a_web_file_leaves_no_stand_in_to_open(self):
         job = Job(catalog.BY_ID['convert.image.png'], [web.ROOT / 'abc' / 'photo.jpg'], [])
-        self.controller._finished(job, 'No network', mock.Mock())
+        self.controller._finished(job, 'No network', mock.Mock(dismissed=False))
         self.assertIsNone(self.controller.results.items[0].path)
 
     def test_nothing_is_written_down(self):

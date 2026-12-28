@@ -15,13 +15,15 @@ from unittest import mock
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
 
-from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtCore import QRect, Qt  # noqa: E402
 from PySide6.QtGui import QPainter  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from dropshift.ui import theme, toast as toast_module, ukon  # noqa: E402
+from dropshift import win32  # noqa: E402
+from dropshift.ui import suitetheme, suitetoast, theme, ukon  # noqa: E402
 from dropshift.ui.toast import GLIDE_MS, LOOK_MS, PLAY_MS, SHADOW, Toast  # noqa: E402
 
 
@@ -61,7 +63,7 @@ class ToastTests(unittest.TestCase):
         self.toast._bare = False
         with mock.patch.object(ukon, 'picture', side_effect=OSError('gone')), \
                 mock.patch('traceback.print_exc') as printed, \
-                mock.patch.object(theme, 'draw_line', wraps=theme.draw_line) as words:
+                mock.patch.object(suitetheme, 'draw_line', wraps=suitetheme.draw_line) as words:
             self.toast.set_progress(0.5)
             self.toast.grab()
             self.toast.grab()
@@ -189,8 +191,8 @@ class ToastTests(unittest.TestCase):
                 super().drawRoundedRect(rect, *args)
 
         self.toast.set_progress(0.5)
-        with mock.patch.object(toast_module, 'QPainter', Recording), \
-                mock.patch.object(theme, 'draw_line', lambda p, rect, *args: words.append(rect)):
+        with mock.patch.object(suitetoast, 'QPainter', Recording), \
+                mock.patch.object(suitetheme, 'draw_line', lambda p, rect, *args: words.append(rect)):
             self.toast.grab()
         right = SHADOW + 70                         # the flower's box ends here
         self.assertEqual(len(words), 2)
@@ -198,6 +200,30 @@ class ToastTests(unittest.TestCase):
         tracks = [rect for rect in rects if rect.height() == 4]
         self.assertEqual(len(tracks), 2)
         self.assertTrue(all(rect.left() >= right for rect in tracks))
+
+    def test_it_stays_while_the_job_runs_and_then_has_its_time(self):
+        self.assertFalse(self.toast._timer.isActive())
+        self.toast.set_progress(0.5)
+        self.assertFalse(self.toast._timer.isActive())
+        with mock.patch.object(self.toast, 'close_toast') as closed:
+            self.click(self.toast._card.center())       # still going: only its x puts it away
+        closed.assert_not_called()
+        self.toast.finish('Done')
+        self.assertEqual(self.toast._timer.interval(), suitetoast.LINGER)
+        self.assertTrue(self.toast._timer.isActive())
+
+    def test_show_in_folder_by_the_button_or_the_card(self):
+        for spot in ('_action_rect', '_card'):
+            toast = Toast('Converting')
+            self.addCleanup(toast.deleteLater)
+            toast.finish('Saved test_toast.py', outputs=[Path(__file__)])
+            self.assertEqual(toast.action[0], 'Show in folder')
+            with mock.patch.object(win32, 'show_in_explorer') as show, mock.patch.object(toast, 'close_toast'):
+                self.click(getattr(toast, spot).center(), toast)
+            show.assert_called_once_with(Path(__file__))
+
+    def click(self, spot, toast=None):
+        QTest.mouseClick(toast or self.toast, Qt.LeftButton, pos=spot.toPoint())
 
 
 if __name__ == '__main__':
