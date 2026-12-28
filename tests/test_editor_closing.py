@@ -60,13 +60,14 @@ class Closing(unittest.TestCase):
     def close(self, editor: MediaEditor) -> None:
         editor.close()
         end = time.monotonic() + 5
-        while True:             # not held open - a moment later, if it was still loading
+        while True:             # not held open - once Qt has handled its events, if it was still loading
             try:
                 moved = self.path.rename(self.path.with_suffix('.moved'))
                 break
             except PermissionError:
                 if time.monotonic() > end:
                     raise
+                APP.processEvents()
                 time.sleep(0.02)
         moved.rename(self.path)
         APP.processEvents()
