@@ -233,8 +233,8 @@ class Controller(QObject):
             tip = 'Dropshift - paused'
         else:
             keys = [k for k in self.settings.keys.values() if k != 'off']
-            names = ', '.join(k.capitalize() if k != 'ctrl' else 'Ctrl' for k in keys)
-            tip = f'Dropshift - drag a file, then press {names}'
+            names = ', '.join(win32.KEY_LABELS[k] for k in keys)
+            tip = f'Dropshift - drag a file, then press {names}' if names else 'Dropshift - its keys are off'
         self.tray.set_menu([
             {'id': 'settings', 'text': 'Settings…', 'default': True},
             {'id': 'welcome', 'text': 'How it works'},
@@ -281,7 +281,7 @@ class Controller(QObject):
         self._update_tooltip()
 
     def show_welcome(self) -> None:
-        dialog = WelcomeDialog(self.settings.keys)
+        dialog = WelcomeDialog(self.settings.keys, self.settings.output_folder)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
         dialog.raise_()
