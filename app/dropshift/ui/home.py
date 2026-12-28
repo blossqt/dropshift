@@ -156,6 +156,11 @@ class HomeWindow(QWidget):
         self.resize(740, 660)
         self.refresh()
 
+    def hasHeightForWidth(self) -> bool:
+        """No: its least size is the one set above. Its wrapped lines would have Qt make it taller while
+        Windows gives it its size, and it came back from the taskbar above the screen (as Keyglow did)."""
+        return False
+
     @staticmethod
     def _style() -> str:
         c = theme.colors()
