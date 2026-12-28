@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -26,7 +27,8 @@ from dropshift import menu as menu_module  # noqa: E402
 from dropshift.menu import DIM, FLOWER_NUDGE, SWAY_MS, DropMenu  # noqa: E402
 from dropshift.settings import Settings  # noqa: E402
 from dropshift.ui import theme, ukon  # noqa: E402
-from dropshift.ui.dialogs import SettingsDialog, WelcomeDialog  # noqa: E402
+from dropshift.ui.dialogs import WelcomeDialog  # noqa: E402
+from dropshift.ui.home import HomeWindow, Results  # noqa: E402
 
 
 class FlowerTests(unittest.TestCase):
@@ -213,9 +215,10 @@ class FlowerTests(unittest.TestCase):
 
 
 class WindowsTests(unittest.TestCase):
-    def test_settings_and_welcome_have_the_flower_in_place_of_the_photo(self):
+    def test_home_and_welcome_have_the_flower_in_place_of_the_photo(self):
         settings = Settings()
-        for window in (SettingsDialog(settings), WelcomeDialog(settings.keys)):
+        controller = SimpleNamespace(settings=settings, results=Results(), paused=False)
+        for window in (HomeWindow(controller), WelcomeDialog(settings.keys)):
             with self.subTest(type(window).__name__):
                 self.addCleanup(window.deleteLater)
                 self.addCleanup(window.hide)
