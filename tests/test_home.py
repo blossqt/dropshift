@@ -6,6 +6,7 @@
 import dataclasses
 import itertools
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,6 +30,20 @@ from dropshift.settings import Settings  # noqa: E402
 from dropshift.ui import dialogs, home, suitesettings, theme  # noqa: E402
 
 theme.install(app)
+
+
+# Under the stand-in for Windows of a Linux run, where there is one, as this process is.
+SCALED = """
+import sys, unittest, runpy
+if sys.platform != 'win32':
+    try:
+        import winshim
+    except ImportError:
+        pass
+tests = runpy.run_path(sys.argv[1])
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(tests['Lines'])
+sys.exit(not unittest.TextTestRunner().run(suite).wasSuccessful())
+"""
 
 
 class HomeCase(unittest.TestCase):
@@ -86,8 +101,8 @@ class Opening(HomeCase):
         self.assertIsNone(self.controller._home.settings_page)
 
     def test_opened_by_hand_it_shows(self):
-        with mock.patch.dict(os.environ, DROPSHIFT_DEV='0'), \
-                mock.patch.object(app_module.Controller, 'show_welcome'):
+        self.controller.settings.welcomed = True
+        with mock.patch.dict(os.environ, DROPSHIFT_DEV='0'):
             controller = app_module.Controller(startup=False)
         self.assertTrue(controller._home.isVisible())
         controller._home.close()
@@ -128,6 +143,45 @@ class Opening(HomeCase):
         window.close()
         app.processEvents()
         self.assertFalse([t for t in window.findChildren(QTimer) if t.isActive()])
+
+    def test_a_start_at_sign_in_shows_nothing(self):
+        with mock.patch.dict(os.environ, DROPSHIFT_DEV='0'), \
+                mock.patch.object(app_module, 'WelcomeDialog') as welcome:
+            controller = app_module.Controller(startup=True)
+        welcome.assert_not_called()
+        self.assertIsNone(controller._home)
+        self.assertFalse(controller.settings.welcomed)
+
+    def test_opened_by_hand_after_sign_in_it_welcomes_first(self):
+        for open_it in (lambda c: c.command('show'), lambda c: c._tray_clicked('open')):
+            self.controller.settings.welcomed = False
+            with mock.patch.dict(os.environ, DROPSHIFT_DEV='0'):
+                controller = app_module.Controller(startup=True)
+                open_it(controller)
+            self.assertIsNone(controller._home)
+            controller._welcome.accept()
+            self.assertTrue(controller._home.isVisible())
+            self.assertTrue(controller.settings.welcomed)
+            controller._home.close()
+
+    def test_a_second_start_lets_the_running_one_come_forward(self):
+        done = []
+        socket = mock.Mock()
+        socket.waitForConnected.return_value = True
+        socket.write.side_effect = lambda _: done.append('asked')
+        with mock.patch.object(app_module, 'QLocalSocket', return_value=socket), \
+                mock.patch.object(app_module, 'server_pid', return_value=42), \
+                mock.patch.object(app_module, 'let_forward', lambda pid: done.append(pid)):
+            self.assertTrue(app_module.send('show'))
+        self.assertEqual(done, [42, 'asked'])
+
+    def test_quitting_from_the_first_welcome_opens_no_window(self):
+        with mock.patch.dict(os.environ, DROPSHIFT_DEV='0'):
+            controller = app_module.Controller(startup=False)
+        with mock.patch.object(app_module.QApplication, 'quit', app.closeAllWindows), \
+                mock.patch.object(controller, 'show_home') as shown:
+            controller.quit()
+        shown.assert_not_called()
 
 
 class Keys(HomeCase):
@@ -397,6 +451,29 @@ class Lines(HomeCase):
             page.pages.setCurrentIndex(index)
             app.processEvents()
             self.assertEqual(suitesettings.misaligned(window), [], page.PAGES[index][1])
+
+    def test_the_keys_names_stay_centred_on_boxes_of_any_height(self):
+        """Windows' boxes are taller than Linux's: the names sat high beside them."""
+        window = self.open()
+        page = window.show_settings()
+        page.pages.setCurrentIndex([name for _, name in page.PAGES].index('Keys'))
+        for height in (24, 27, 31, 34, 37, 40):
+            for combo in page._combos.values():
+                combo.setFixedHeight(height)
+            app.processEvents()
+            app.processEvents()             # the rows are laid out anew a pass later
+            self.assertEqual(suitesettings.misaligned(window), [], height)
+
+
+class ScaledLines(unittest.TestCase):
+    def test_at_125_percent(self):
+        """The same checks in a process of its own: Qt reads the scale as it starts."""
+        if os.environ.get('QT_SCALE_FACTOR'):
+            self.skipTest('this is that process')
+        run = subprocess.run([sys.executable, '-c', SCALED, __file__], capture_output=True, text=True,
+                             env={**os.environ, 'QT_SCALE_FACTOR': '1.25',
+                                  'PYTHONPATH': os.pathsep.join(filter(None, sys.path))}, timeout=300)
+        self.assertEqual(run.returncode, 0, run.stderr[-3000:])
 
 
 if __name__ == '__main__':

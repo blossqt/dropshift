@@ -15,7 +15,7 @@ from ..catalog import MODE_TITLES, MODES
 from ..engines import office
 from . import icons, suitesettings, theme
 from .suitebloom import Blossom
-from .suitesettings import BODY, SMALL, form, framed, label, section, switch
+from .suitesettings import BODY, SMALL, framed, label, section, switch
 
 KEY_CHOICES = [('Shift', 'shift'), ('Ctrl', 'ctrl'), ('Alt', 'alt'), ('Off', 'off')]
 MODE_BLURBS = {'convert': 'make a copy in another format',
@@ -85,27 +85,31 @@ class SettingsDialog(QDialog):
         # ---------------------------------------------------------------- keys
         layout = frame.add(*next(pages))
         box_frame, box = section('While dragging a file, press')
-        rows = form()
+        # A grid, not a form: a form keeps a name at the top of a taller box (Windows' are), and
+        # here each name fills its row, so its letters are centred on the box.
+        rows = QGridLayout()
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setHorizontalSpacing(16)
+        rows.setVerticalSpacing(suitesettings.ITEMS)
+        rows.setColumnStretch(1, 1)
         self._combos: dict[str, QComboBox] = {}
         self._key_notes: dict[str, QLabel] = {}
         current = settings.keys
-        for mode in MODES:
+        for at, mode in enumerate(MODES):
             combo = QComboBox()
             for title, value in KEY_CHOICES:
                 combo.addItem(title, value)
             combo.setCurrentIndex([v for _, v in KEY_CHOICES].index(current[mode]))
             combo.currentIndexChanged.connect(self._keys_changed)
             self._combos[mode] = combo
-            column = QVBoxLayout()
-            column.setSpacing(8)
             row = QHBoxLayout()
             row.setSpacing(12)
             row.addWidget(combo)
             row.addWidget(label(MODE_BLURBS[mode], SMALL, role='dim', wrap=True), 1)
-            column.addLayout(row)
+            rows.addWidget(label(MODE_TITLES[mode]), 2 * at, 0)
+            rows.addLayout(row, 2 * at, 1)
             self._key_notes[mode] = _problem()
-            column.addWidget(self._key_notes[mode])
-            rows.addRow(label(MODE_TITLES[mode]), column)
+            rows.addWidget(self._key_notes[mode], 2 * at + 1, 1)
         box.addLayout(rows)
         layout.addWidget(box_frame)
         layout.addStretch(1)

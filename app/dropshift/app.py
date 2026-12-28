@@ -61,6 +61,7 @@ class Controller(QObject):
         self.paused = False
         self.results = Results(self)        # the latest files, in memory only
         self._home: HomeWindow | None = None
+        self._quitting = False
 
         self.watcher.triggered.connect(self._triggered)
         self.watcher.moved.connect(self.menu.track)
@@ -76,11 +77,25 @@ class Controller(QObject):
         # Windows' text readers made now, off the UI thread: the drop menu asks whether there are
         # any (for Copy text) mid-drag, where making them would hold the menu up.
         threading.Thread(target=suiteocr.available, daemon=True).start()
-        if not startup and os.environ.get('DROPSHIFT_DEV') != '1':
+        if os.environ.get('DROPSHIFT_DEV') != '1':
+            self._first_show(startup)
+
+    def _first_show(self, startup: bool) -> None:
+        """A start at sign-in shows nothing: the welcome waits for the first time Dropshift is
+        opened by hand."""
+        if not startup:
+            self.open_by_hand()
+
+    def open_by_hand(self) -> None:
+        """The home window. The first time, how it works comes first and the window once that is
+        closed: never both at once."""
+        if self.settings.welcomed or os.environ.get('DROPSHIFT_DEV') == '1':
             self.show_home()
-        if not self.settings.welcomed and os.environ.get('DROPSHIFT_DEV') != '1':
-            self.settings.welcomed = True
-            self.show_welcome()
+            return
+        self.settings.welcomed = True
+        welcome = self.show_welcome()
+        # Quitting closes the welcome too: no home window for a moment then.
+        welcome.finished.connect(lambda _: None if self._quitting else self.show_home())
 
     # ------------------------------------------------------------------ drag to menu
 
@@ -282,7 +297,7 @@ class Controller(QObject):
         ], tip)
 
     def _tray_clicked(self, item: str) -> None:
-        actions = {'open': self.show_home, 'settings': self.show_settings, 'welcome': self.show_welcome,
+        actions = {'open': self.open_by_hand, 'settings': self.show_settings, 'welcome': self.show_welcome,
                    'pause': lambda: self.set_paused(not self.paused), 'quit': self.quit}
         if item in actions:
             actions[item]()
@@ -332,15 +347,17 @@ class Controller(QObject):
     def custom_changed(self) -> None:
         catalog.set_custom(self.settings.custom)
 
-    def show_welcome(self) -> None:
+    def show_welcome(self) -> WelcomeDialog:
         dialog = WelcomeDialog(self.settings.keys, self.settings.output_folder)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
         self._welcome = dialog
+        return dialog
 
     def quit(self) -> None:
+        self._quitting = True
         self.commit_settings()
         self.watcher.stop()
         self.petals.stop()
@@ -380,7 +397,7 @@ class Controller(QObject):
         words = message.split()
         if not words or words[0] == 'show':
             # Opening Dropshift again - the way back in when it is out of the tray.
-            self.show_home()
+            self.open_by_hand()
         elif words[0] == 'settings':
             self.show_settings()
         elif words[0] == 'quit':
@@ -417,12 +434,32 @@ def _source(files: list[Path]) -> Path | None:
     return None if first is None or first.parent.parent == web.ROOT else first
 
 
+def server_pid(socket: QLocalSocket) -> int:
+    """The process at the other end of a connected local socket (a named pipe on Windows), or 0."""
+    if sys.platform != 'win32':
+        return 0
+    pid = ctypes.c_ulong(0)
+    handle = ctypes.c_void_p(int(socket.socketDescriptor()))
+    if ctypes.windll.kernel32.GetNamedPipeServerProcessId(handle, ctypes.byref(pid)):
+        return pid.value
+    return 0
+
+
+def let_forward(pid: int) -> None:
+    """Pass this start's right to bring a window to the front on to the copy running, which could
+    not come forward without it: its window showed, but stayed behind."""
+    if sys.platform == 'win32':
+        ASFW_ANY = -1
+        ctypes.windll.user32.AllowSetForegroundWindow(ctypes.c_long(pid or ASFW_ANY))
+
+
 def send(message: str) -> bool:
     """Hand a message to the copy of Dropshift already running, if there is one."""
     socket = QLocalSocket()
     socket.connectToServer(SERVER_NAME)
     if not socket.waitForConnected(400):
         return False
+    let_forward(server_pid(socket))
     socket.write(message.encode('utf-8'))
     socket.waitForBytesWritten(500)
     socket.disconnectFromServer()
