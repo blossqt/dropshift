@@ -19,14 +19,15 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 from . import APP_NAME, __version__, catalog, suitelog, suiteocr, web, win32
 from .catalog import Op
 from .engines import media
-from .jobs import Job, JobRunner
+from .jobs import Job, JobRunner, UserError
 from .menu import DropMenu
 from .settings import Settings
 from .suitetray import SuiteTray
 from .ui import icons, theme, ukon
 from .ui.burst import PetalBurst
-from .ui.dialogs import SettingsDialog, WelcomeDialog
+from .ui.dialogs import WelcomeDialog
 from .ui.floater import FloatShelf
+from .ui.home import HomeWindow, Results, plain_reason
 from .ui.info_window import InfoWindow
 from .ui.toast import ToastStack
 from .ui.media_editor import MediaEditor
@@ -36,6 +37,7 @@ from .watcher import DragWatcher
 SERVER_NAME = os.environ.get('DROPSHIFT_INSTANCE') or f'dropshift-{os.environ.get("USERNAME", "user")}'
 ASKED_TOO_LONG = 2000       # ms a connection to Dropshift's socket gets to say what it wants
 APP_ID = 'Suite.Dropshift'
+STARTUP = '--startup'       # how a start in the background is asked for (win32's sign-in task)
 
 
 def _name(paths: list[Path]) -> str:
@@ -43,7 +45,8 @@ def _name(paths: list[Path]) -> str:
 
 
 class Controller(QObject):
-    def __init__(self):
+    def __init__(self, startup: bool = True):
+        """startup: started in the background, at sign-in, so no window is shown."""
         super().__init__()
         self.settings = Settings()
         catalog.set_custom(self.settings.custom)
@@ -56,7 +59,9 @@ class Controller(QObject):
         self.shelves: list[FloatShelf] = []
         self.windows: list = []
         self.paused = False
-        self._dialog = None
+        self.results = Results(self)        # the latest files, in memory only
+        self._home: HomeWindow | None = None
+        self._quitting = False
 
         self.watcher.triggered.connect(self._triggered)
         self.watcher.moved.connect(self.menu.track)
@@ -72,9 +77,25 @@ class Controller(QObject):
         # Windows' text readers made now, off the UI thread: the drop menu asks whether there are
         # any (for Copy text) mid-drag, where making them would hold the menu up.
         threading.Thread(target=suiteocr.available, daemon=True).start()
-        if not self.settings.welcomed and os.environ.get('DROPSHIFT_DEV') != '1':
-            self.settings.welcomed = True
-            self.show_welcome()
+        if os.environ.get('DROPSHIFT_DEV') != '1':
+            self._first_show(startup)
+
+    def _first_show(self, startup: bool) -> None:
+        """A start at sign-in shows nothing: the welcome waits for the first time Dropshift is
+        opened by hand."""
+        if not startup:
+            self.open_by_hand()
+
+    def open_by_hand(self) -> None:
+        """The home window. The first time, how it works comes first and the window once that is
+        closed: never both at once."""
+        if self.settings.welcomed or os.environ.get('DROPSHIFT_DEV') == '1':
+            self.show_home()
+            return
+        self.settings.welcomed = True
+        welcome = self.show_welcome()
+        # Quitting closes the welcome too: no home window for a moment then.
+        welcome.finished.connect(lambda _: None if self._quitting else self.show_home())
 
     # ------------------------------------------------------------------ drag to menu
 
@@ -99,6 +120,7 @@ class Controller(QObject):
     def perform(self, op: Op, paths: list[Path]) -> None:
         taken, skipped = catalog.split(op, paths)
         if not taken:
+            self.results.add(_name(paths), f'{op.label}: no supported files', error=True)
             self.toasts.show(op.label, 'No supported files').finish(op.label, 'No supported files', error=True)
             return
         windows = {'actions.float': self._float, 'tools.info': self._show_info,
@@ -153,21 +175,27 @@ class Controller(QObject):
             op.run(paths)
         except Exception as error:  # noqa: BLE001
             traceback.print_exc()
+            self._record_failure(op, paths, str(error) if isinstance(error, UserError)
+                                 else f'{type(error).__name__}: {error}')
             self.toasts.show(op.label).finish(f'{op.label} failed', str(error), error=True)
             return
         done = {'actions.copy': f'Copied {_name(paths)}',
                 'actions.copy_path': 'Copied the path' if len(paths) == 1 else f'Copied {len(paths)} paths',
                 'web.grabbit': 'Sent to Grabbit'}
         if op.id in done:
+            self.results.add(_name(paths), done[op.id] if op.id == 'web.grabbit' else
+                             'Copied' if op.id == 'actions.copy' else 'Copied the path', _source(paths))
             self.toasts.show(done[op.id]).finish(done[op.id])
 
     def _finished(self, job: Job, error: str, toast) -> None:
         op = job.op
         if error:
+            self._record_failure(op, job.files, error)
             toast.finish(f'{op.label} failed', error, error=True)
             return
         if job.text:                            # Copy text: what was read, ready to paste
             QGuiApplication.clipboard().setText(job.text)
+            self.results.add(_name(job.files), 'Copied the text', _source(job.files))
             first = ' '.join(job.text.split())
             toast.finish('Copied the text', first if len(first) <= 90 else first[:88] + '…')
             return
@@ -186,7 +214,31 @@ class Controller(QObject):
             title = f'Saved {outputs[0].name}'
         else:
             title = f'Saved {len(outputs)} files'
+        self._record(job)
         toast.finish(title, ' · '.join(notes), outputs)
+
+    def _record(self, job: Job) -> None:
+        """A finished job, for Latest files: one line, however many files it made."""
+        op, outputs = job.op, job.outputs
+        if not outputs:
+            self.results.add(_name(job.files), f'{op.label}: nothing new was made', _source(job.files))
+            return
+        name = outputs[0].name if len(outputs) == 1 else f'{outputs[0].name} and {len(outputs) - 1} more'
+        if op.id in ('actions.move_to', 'actions.copy_to'):
+            verb = 'Moved' if op.id == 'actions.move_to' else 'Copied'
+            detail = f'{verb} to {job.destination}'
+        elif op.id == 'web.download':
+            detail = 'Downloaded'
+        elif op.id == 'tools.edit.export':
+            detail = 'Exported'
+        elif op.mode == 'convert':
+            detail = f'Converted to {op.label}'
+        else:
+            detail = f'{op.label}: saved'
+        self.results.add(name, detail, outputs[0])
+
+    def _record_failure(self, op: Op, files: list[Path], error: str) -> None:
+        self.results.add(_name(files), f'{op.label} failed. {plain_reason(error)}', _source(files), error=True)
 
     def _keep(self, window) -> None:
         # Held here until closed, or Qt's window would vanish with its last reference.
@@ -236,7 +288,8 @@ class Controller(QObject):
             names = ', '.join(win32.KEY_LABELS[k] for k in keys)
             tip = f'Dropshift - drag a file, then press {names}' if names else 'Dropshift - its keys are off'
         self.tray.set_menu([
-            {'id': 'settings', 'text': 'Settings…', 'default': True},
+            {'id': 'open', 'text': 'Open Dropshift', 'default': True},
+            {'id': 'settings', 'text': 'Settings…'},
             {'id': 'welcome', 'text': 'How it works'},
             {'id': 'pause', 'text': 'Pause', 'checkable': True, 'checked': self.paused},
             {'separator': True},
@@ -244,7 +297,7 @@ class Controller(QObject):
         ], tip)
 
     def _tray_clicked(self, item: str) -> None:
-        actions = {'settings': self.show_settings, 'welcome': self.show_welcome,
+        actions = {'open': self.open_by_hand, 'settings': self.show_settings, 'welcome': self.show_welcome,
                    'pause': lambda: self.set_paused(not self.paused), 'quit': self.quit}
         if item in actions:
             actions[item]()
@@ -261,34 +314,51 @@ class Controller(QObject):
         else:
             self.watcher.start()
         self._update_tooltip()
+        if self._home is not None:
+            self._home.show_paused()
+
+    def show_home(self) -> None:
+        if self._home is None:
+            self._home = HomeWindow(self)
+        if self._home.isMinimized():
+            self._home.showNormal()
+        self._home.show()
+        self._home.raise_()
+        self._home.activateWindow()
 
     def show_settings(self) -> None:
-        if self._dialog and self._dialog.isVisible():
-            self._dialog.raise_()
-            self._dialog.activateWindow()
-            return
-        self._dialog = SettingsDialog(self.settings, self)
-        self._dialog.accepted.connect(self._settings_changed)
-        self._dialog.show()
-        self._dialog.raise_()
-        self._dialog.activateWindow()
+        """The home window, on its Settings page."""
+        self.show_home()
+        self._home.show_settings()
 
-    def _settings_changed(self) -> None:
-        catalog.set_custom(self.settings.custom)
+    def commit_settings(self) -> None:
+        """The box being typed in on the Settings page, saved: for quitting."""
+        if self._home is not None and self._home.settings_page is not None:
+            self._home.settings_page.commit()
+
+    def keys_changed(self) -> None:
         keys = self.settings.keys
         self.watcher.set_keys(keys)
         self.menu.keys = keys
         self._update_tooltip()
+        if self._home is not None:
+            self._home.show_keys()
 
-    def show_welcome(self) -> None:
+    def custom_changed(self) -> None:
+        catalog.set_custom(self.settings.custom)
+
+    def show_welcome(self) -> WelcomeDialog:
         dialog = WelcomeDialog(self.settings.keys, self.settings.output_folder)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
         self._welcome = dialog
+        return dialog
 
     def quit(self) -> None:
+        self._quitting = True
+        self.commit_settings()
         self.watcher.stop()
         self.petals.stop()
         self.tray.stop()
@@ -327,6 +397,8 @@ class Controller(QObject):
         words = message.split()
         if not words or words[0] == 'show':
             # Opening Dropshift again - the way back in when it is out of the tray.
+            self.open_by_hand()
+        elif words[0] == 'settings':
             self.show_settings()
         elif words[0] == 'quit':
             self.quit()
@@ -356,12 +428,38 @@ class Controller(QObject):
         return window.describe() if isinstance(window, MediaEditor) else type(window).__name__
 
 
+def _source(files: list[Path]) -> Path | None:
+    """The first of the files worked on, unless it was only a stand-in for something on the web."""
+    first = files[0] if files else None
+    return None if first is None or first.parent.parent == web.ROOT else first
+
+
+def server_pid(socket: QLocalSocket) -> int:
+    """The process at the other end of a connected local socket (a named pipe on Windows), or 0."""
+    if sys.platform != 'win32':
+        return 0
+    pid = ctypes.c_ulong(0)
+    handle = ctypes.c_void_p(int(socket.socketDescriptor()))
+    if ctypes.windll.kernel32.GetNamedPipeServerProcessId(handle, ctypes.byref(pid)):
+        return pid.value
+    return 0
+
+
+def let_forward(pid: int) -> None:
+    """Pass this start's right to bring a window to the front on to the copy running, which could
+    not come forward without it: its window showed, but stayed behind."""
+    if sys.platform == 'win32':
+        ASFW_ANY = -1
+        ctypes.windll.user32.AllowSetForegroundWindow(ctypes.c_long(pid or ASFW_ANY))
+
+
 def send(message: str) -> bool:
     """Hand a message to the copy of Dropshift already running, if there is one."""
     socket = QLocalSocket()
     socket.connectToServer(SERVER_NAME)
     if not socket.waitForConnected(400):
         return False
+    let_forward(server_pid(socket))
     socket.write(message.encode('utf-8'))
     socket.waitForBytesWritten(500)
     socket.disconnectFromServer()
@@ -416,14 +514,18 @@ def main(argv: list[str] | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(icons.app_icon())
 
-    message = argv[argv.index('--send') + 1] if '--send' in argv and len(argv) > argv.index('--send') + 1 else 'show'
+    startup = STARTUP in argv
+    # A second start in the background says nothing to the copy running: 'startup' is no command.
+    message = argv[argv.index('--send') + 1] if '--send' in argv and len(argv) > argv.index('--send') + 1 \
+        else 'startup' if startup else 'show'
     if send(message):
         return 0
     if '--send' in argv:
         print('Dropshift is not running', file=sys.stderr)
         return 1
 
-    controller = Controller()  # noqa: F841 - lives as long as the app
+    controller = Controller(startup)
+    app.aboutToQuit.connect(controller.commit_settings)
     win32.refresh_start_with_windows()          # an old Run entry becomes a sign-in task (its own thread)
     app.styleHints().colorSchemeChanged.connect(lambda *_: icons.clear_cache())
     return theme.leave(app.exec())   # Windows' text readers crashed in Python's own exit (0.1.27)

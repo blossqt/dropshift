@@ -33,8 +33,11 @@ never over an existing file. A card in the corner shows progress, then
 Esc, or dragging well away from the menu, closes it.
 Behind its choices an Ukon cherry blossom sways, in fine pixel art (still on battery or with animations off).
 
-The keys, and where results go, can be changed from the tray icon's
-**Settings**. A drop is always taken as a copy: Explorer reads Shift as
+Opening Dropshift (from Start, a second time, or from its tray icon) shows its
+window: the keys, the latest files it made since it started (kept in memory
+only) and **Pause**. A start at sign-in shows nothing. The keys, and where
+results go, can be changed under **Settings** there, or from the tray icon's
+menu; each change is saved as it is made. A drop is always taken as a copy: Explorer reads Shift as
 "move", and Dropshift never lets that delete your original.
 
 **Edit** opens an editor for any video, audio file or animated GIF (the tile
@@ -80,7 +83,7 @@ as a WEBP.
 - **Windows' text recognition** for Copy text: built into Windows, reading the languages set up in
   Settings, Time & language. It runs on this PC; nothing is sent anywhere.
 
-The tray's Settings window lists which of these it found.
+Settings lists which of these it found, under Helpers.
 
 ## Limits
 

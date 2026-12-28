@@ -15,6 +15,16 @@ class Settings:
     def __init__(self):
         self._store = QSettings('Dropshift', 'Dropshift')
 
+    def saved(self) -> bool:
+        """Whether what was set reached the registry."""
+        self._store.sync()
+        if self._store.status() == QSettings.NoError:
+            return True
+        # The error stays with the object: a fresh one, so the next change is judged by itself.
+        self._store = QSettings(self._store.format(), self._store.scope(),
+                                self._store.organizationName(), self._store.applicationName())
+        return False
+
     @property
     def keys(self) -> dict[str, str]:
         keys = {mode: str(self._store.value(f'keys/{mode}', DEFAULT_KEYS[mode])) for mode in MODES}
