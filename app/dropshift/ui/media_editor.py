@@ -587,8 +587,9 @@ class MediaEditor(QWidget):
         self._go.setDefault(True)
         self._go.setMinimumWidth(110)
         self._go.setStyleSheet(f'QPushButton {{ background: {theme.ACCENT}; color: {theme.ON_ACCENT}; '
-                               'border: none; border-radius: 6px; padding: 7px 16px; font-weight: 600; }'
+                               'border: none; border-radius: 14px; padding: 7px 16px; font-weight: 600; }'
                                f'QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}'
+                               'QPushButton:pressed { background: #f7b1c6; }'
                                'QPushButton:disabled { background: #555a70; color: #c9c9d2; }')
         self._go.clicked.connect(self._export_now)
         output = QHBoxLayout()
