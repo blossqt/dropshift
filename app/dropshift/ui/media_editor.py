@@ -433,6 +433,22 @@ class _Loaded(QObject):
     cover = Signal(QImage)
 
 
+def _needs_no_python(output: QAudioOutput) -> QAudioOutput:
+    """Let Qt's sound thread finish with this output without Python's lock.
+
+    The player destroys its sound renderer in a thread of its own, and that calls the output's
+    disconnectNotify. PySide takes Python's lock there, once for each output, to look for an override
+    in Python. If the window's thread then holds that lock inside a player call, and the call waits
+    for the sound thread or for a Qt lock it holds, neither goes on and all of Dropshift freezes.
+    Connecting and disconnecting here makes PySide look now, and it remembers that there is none.
+    """
+    def nothing(*_):
+        pass
+    output.volumeChanged.connect(nothing)
+    output.volumeChanged.disconnect(nothing)
+    return output
+
+
 class MediaEditor(QWidget):
     """The editor for a video, an audio file or an animated GIF."""
     closed = Signal(object)
@@ -465,7 +481,7 @@ class MediaEditor(QWidget):
             self._frame_ms = 100        # ←/→ steps a tenth of a second through sound
 
         self._player = QMediaPlayer(self)
-        self._audio = QAudioOutput(self)
+        self._audio = _needs_no_python(QAudioOutput(self))
         self._player.setAudioOutput(self._audio)
         self._player.positionChanged.connect(self._position)
         self._player.durationChanged.connect(self._duration)
@@ -907,10 +923,11 @@ class MediaEditor(QWidget):
     def closeEvent(self, event):
         self._gone.set()
         # Stop callbacks before unloading. A late position or end-of-media signal
-        # can seek during shutdown. Release the audio sink before the decoder;
-        # setSource already stops playback and releases the Windows file handle.
+        # can seek during shutdown. setSource stops playback, releases the audio
+        # sink and then the file. No stop() or setAudioOutput(None) first: PySide
+        # keeps Python's lock through those (not through setSource), and they wait
+        # for the sound thread, which may want it (see _needs_no_python).
         self._player.blockSignals(True)
-        self._player.setAudioOutput(None)
         self._player.setSource(QUrl())
         self.closed.emit(self)
         super().closeEvent(event)
