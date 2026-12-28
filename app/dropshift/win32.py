@@ -292,7 +292,7 @@ def open_terminal(folder: Path) -> None:
 # --------------------------------------------------------------------------- start with Windows
 
 # Through suitestart: a sign-in task, which Windows starts at once, not the Run key's slow queue.
-_ARGS = ()
+_ARGS = ('--startup',)     # started quietly, with no window (app.py)
 
 
 def starts_with_windows() -> bool:

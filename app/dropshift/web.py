@@ -357,6 +357,6 @@ def to_grabbit(paths: list[Path]) -> None:
     """Hand the addresses to Grabbit, which asks what to download from them."""
     exe = grabbit()
     if exe is None:
-        raise RuntimeError('Grabbit is not installed')
+        raise UserError('Grabbit is not installed')
     urls = [_SOURCES[path].url for path in paths if path in _SOURCES]
     subprocess.Popen([str(exe), *urls], cwd=str(exe.parent), close_fds=True)
