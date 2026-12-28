@@ -906,7 +906,11 @@ class MediaEditor(QWidget):
 
     def closeEvent(self, event):
         self._gone.set()
-        self._player.stop()
-        self._player.setSource(QUrl())     # let go of the file, so it can be moved or deleted
+        # Stop callbacks before unloading. A late position or end-of-media signal
+        # can seek during shutdown. Release the audio sink before the decoder;
+        # setSource already stops playback and releases the Windows file handle.
+        self._player.blockSignals(True)
+        self._player.setAudioOutput(None)
+        self._player.setSource(QUrl())
         self.closed.emit(self)
         super().closeEvent(event)

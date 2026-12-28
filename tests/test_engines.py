@@ -29,6 +29,11 @@ from dropshift import catalog, locate, win32  # noqa: E402
 from dropshift.engines import office  # noqa: E402
 from dropshift.jobs import Job  # noqa: E402
 
+# On Windows the offscreen plugin has no default fonts directory. Without one
+# QPdfWriter can silently create a blank page for the embedded-text OCR test.
+if sys.platform == 'win32' and os.environ.get('QT_QPA_PLATFORM') == 'offscreen':
+    os.environ.setdefault('QT_QPA_FONTDIR', str(Path(os.environ['WINDIR']) / 'Fonts'))
+
 APP = QApplication.instance() or QApplication([])
 SKIP_OFFICE = os.environ.get('DROPSHIFT_SKIP_OFFICE') == '1'
 
@@ -761,6 +766,8 @@ class MediaEditing(Base):
                          ('mp3', 0.2, 0.8, True, 0.5))
         editor.close()
         APP.processEvents()
+        moved = self.s['mp3'].rename(self.s['mp3'].with_name('sound moved.mp3'))
+        moved.rename(self.s['mp3'])
 
     def test_editor_window_builds_the_edit(self):
         import time as clock
