@@ -281,7 +281,7 @@ def _status_grid() -> QWidget:
 
 
 class WelcomeDialog(QDialog):
-    def __init__(self, keys: dict[str, str], parent=None):
+    def __init__(self, keys: dict[str, str], output_folder: str = '', parent=None):
         super().__init__(parent)
         theme.frost(self)
         self.blossom = Blossom(self, theme.BLOSSOM, corner=(1, 0), strength=(0.95, 0.62))
@@ -297,11 +297,15 @@ class WelcomeDialog(QDialog):
         top.addWidget(title, 1)
         layout.addLayout(top)
         layout.addSpacing(16)
-        steps = ['<b>1.</b> Start dragging any file.']
         lines = [f'<b>{win32.KEY_LABELS[keys[m]]}</b> to {MODE_BLURBS[m].rstrip(".")}'
                  for m in MODES if keys.get(m, 'off') != 'off']
-        steps.append('<b>2.</b> While it is still held, press ' + '; '.join(lines) + '.')
-        steps.append('<b>3.</b> Drop it on what you want. The result is saved next to the original.')
+        saved = 'in the folder chosen in Settings' if output_folder else 'next to the original'
+        if lines:
+            steps = ['<b>1.</b> Start dragging any file.',
+                     '<b>2.</b> While it is still held, press ' + '; '.join(lines) + '.',
+                     f'<b>3.</b> Drop it on what you want. The result is saved {saved}.']
+        else:
+            steps = ['All of its keys are off. Choose one in Settings, under Keys, to use Dropshift.']
         text = theme.Label('<br><br>'.join(steps))
         text.setWordWrap(True)
         text.setTextFormat(Qt.RichText)
