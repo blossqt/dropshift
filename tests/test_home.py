@@ -251,6 +251,11 @@ class Keys(HomeCase):
         self.assertTrue(page._key_notes['tools'].isHidden())
 
     def test_every_change_from_every_state(self):
+        # Hundreds of saves in a second: kept in memory, as this test's file can be held for a moment by
+        # another program (a virus scanner). The app itself saves to the registry, not to a file.
+        saving = mock.patch.object(Settings, 'saved', return_value=True)
+        saving.start()
+        self.addCleanup(saving.stop)
         page = self.open().show_settings()
         values = [value for _, value in dialogs.KEY_CHOICES]
         modes = list(catalog.MODES)
